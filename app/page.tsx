@@ -3,6 +3,27 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 
+const CATEGORIAS = [
+  "Novillo",
+  "Novillito",
+  "Vaquillona",
+  "Vaquilla",
+  "Vaca",
+  "Toro",
+  "CUT",
+  "Ternero Macho",
+  "Ternera Hembra",
+] as const;
+
+const TIPOS_SANIDAD = [
+  "Vacunación",
+  "Desparasitación",
+  "Baño / Garrapaticida",
+  "Curación / Manga",
+  "Tacto / Reproductivo",
+  "Suplementación",
+] as const;
+
 interface Potrero {
   id: number;
   nombre: string;
@@ -36,13 +57,24 @@ interface Movimiento {
   observacion: string;
 }
 
+interface Sanidad {
+  id: number;
+  potrero_id: number;
+  lote_id: number | null;
+  fecha: string;
+  tipo: string;
+  producto: string;
+  cabezas_tratadas: number;
+}
+
 export default function Home() {
-  const [tab, setTab] = useState<"potreros" | "pesajes" | "movimientos">("potreros");
+  const [tab, setTab] = useState<"potreros" | "pesajes" | "movimientos" | "sanidad">("potreros");
 
   const [potreros, setPotreros] = useState<Potrero[]>([]);
   const [lotes, setLotes] = useState<Lote[]>([]);
   const [pesajes, setPesajes] = useState<Pesaje[]>([]);
   const [movimientos, setMovimientos] = useState<Movimiento[]>([]);
+  const [sanidad, setSanidad] = useState<Sanidad[]>([]);
   const [cargando, setCargando] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -53,7 +85,7 @@ export default function Home() {
   // Formulario Lote
   const [lotePotreroId, setLotePotreroId] = useState("");
   const [nombreLote, setNombreLote] = useState("");
-  const [categoriaLote, setCategoriaLote] = useState("Novillos");
+  const [categoriaLote, setCategoriaLote] = useState<string>("Novillito");
   const [cabezasLote, setCabezasLote] = useState("");
 
   // Formulario Pesajes
@@ -72,15 +104,20 @@ export default function Home() {
   const [obsMov, setObsMov] = useState("");
   const [guardandoMov, setGuardandoMov] = useState(false);
 
+  // Formulario Sanidad (solo lo esencial)
+  const [sanPotreroId, setSanPotreroId] = useState("");
+  const [sanLoteId, setSanLoteId] = useState("");
+  const [sanFecha, setSanFecha] = useState("");
+  const [sanTipo, setSanTipo] = useState<string>("Vacunación");
+  const [sanProducto, setSanProducto] = useState("");
+  const [sanCabezas, setSanCabezas] = useState("");
+
   async function cargarDatos() {
     setCargando(true);
     setErrorMsg(null);
 
-    const [resPotreros, resLotes, resPesajes, resMovimientos] = await Promise.all([
-      supabase
-        .from("potreros")
-        .select("id, nombre, hectareas")
-        .order("id", { ascending: false }),
+    const [resPotreros, resLotes, resPesajes, resMovimientos, resSanidad] = await Promise.all([
+      supabase.from("potreros").select("id, nombre, hectareas").order("id", { ascending: false }),
       supabase
         .from("lotes")
         .select("id, potrero_id, nombre_lote, categoria, cabezas")
@@ -95,6 +132,11 @@ export default function Home() {
         .select("id, origen_id, destino_id, fecha, cabezas, motivo, observacion")
         .order("fecha", { ascending: false })
         .order("id", { ascending: false }),
+      supabase
+        .from("sanidad")
+        .select("id, potrero_id, lote_id, fecha, tipo, producto, cabezas_tratadas")
+        .order("fecha", { ascending: false })
+        .order("id", { ascending: false }),
     ]);
 
     if (resPotreros.error) {
@@ -105,6 +147,7 @@ export default function Home() {
       if (!lotePotreroId && lista.length > 0) setLotePotreroId(String(lista[0].id));
       if (!potreroId && lista.length > 0) setPotreroId(String(lista[0].id));
       if (!destinoId && lista.length > 1) setDestinoId(String(lista[1].id));
+      if (!sanPotreroId && lista.length > 0) setSanPotreroId(String(lista[0].id));
     }
 
     if (resLotes.error) {
@@ -130,6 +173,12 @@ export default function Home() {
       setMovimientos(resMovimientos.data ?? []);
     }
 
+    if (resSanidad.error) {
+      setErrorMsg(`Error al leer sanidad: ${resSanidad.error.message}`);
+    } else {
+      setSanidad(resSanidad.data ?? []);
+    }
+
     setCargando(false);
   }
 
@@ -137,6 +186,7 @@ export default function Home() {
     const hoy = new Date().toISOString().split("T")[0];
     setFecha((prev) => prev || hoy);
     setFechaMov((prev) => prev || hoy);
+    setSanFecha((prev) => prev || hoy);
     cargarDatos();
   }, []);
 
@@ -277,6 +327,40 @@ export default function Home() {
     await cargarDatos();
   }
 
+  async function agregarSanidad(e: React.FormEvent) {
+    e.preventDefault();
+    setErrorMsg(null);
+    if (!sanPotreroId || !sanFecha || !sanProducto.trim() || !sanCabezas) return;
+
+    const { error } = await supabase.from("sanidad").insert({
+      potrero_id: Number(sanPotreroId),
+      lote_id: sanLoteId ? Number(sanLoteId) : null,
+      fecha: sanFecha,
+      tipo: sanTipo,
+      producto: sanProducto.trim(),
+      cabezas_tratadas: Number(sanCabezas),
+    });
+
+    if (error) {
+      setErrorMsg(`Error al guardar tratamiento: ${error.message}`);
+      return;
+    }
+
+    setSanProducto("");
+    setSanCabezas("");
+    await cargarDatos();
+  }
+
+  async function eliminarSanidad(id: number) {
+    setErrorMsg(null);
+    const { error } = await supabase.from("sanidad").delete().eq("id", id);
+    if (error) {
+      setErrorMsg(`Error al quitar tratamiento: ${error.message}`);
+      return;
+    }
+    await cargarDatos();
+  }
+
   function calcularADPV(actual: Pesaje): string {
     const anteriores = pesajes
       .filter(
@@ -303,8 +387,15 @@ export default function Home() {
     return p ? p.nombre : `Potrero #${id}`;
   }
 
+  function etiquetaLote(id: number | null): string {
+    if (!id) return "Todo el potrero";
+    const l = lotes.find((item) => item.id === id);
+    return l ? `${l.categoria} (${l.nombre_lote})` : `Lote #${id}`;
+  }
+
   const loteOrigenActual = lotes.find((l) => String(l.id) === loteOrigenId);
   const lotesActivos = lotes.filter((l) => Number(l.cabezas) > 0);
+  const lotesDelPotreroSanidad = lotes.filter((l) => String(l.potrero_id) === sanPotreroId);
 
   return (
     <main className="min-h-screen bg-stone-50 text-stone-900 p-6 md:p-10">
@@ -315,11 +406,11 @@ export default function Home() {
               Gestión Ganadera
             </h1>
             <p className="text-sm text-stone-600">
-              Potreros con múltiples lotes/categorías, ADPV y movimientos atómicos
+              Potreros, lotes por categoría, ADPV, movimientos y sanidad
             </p>
           </div>
           <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-emerald-100 text-emerald-800 w-fit">
-            MVP v0.5 · Supabase
+            MVP v0.7 · Supabase
           </span>
         </header>
 
@@ -355,6 +446,16 @@ export default function Home() {
           >
             Movimientos ({movimientos.length})
           </button>
+          <button
+            onClick={() => setTab("sanidad")}
+            className={`px-4 py-2 text-sm font-medium rounded-t-lg transition ${
+              tab === "sanidad"
+                ? "bg-white border border-b-0 border-stone-200 text-emerald-800"
+                : "text-stone-600 hover:text-stone-900"
+            }`}
+          >
+            Sanidad ({sanidad.length})
+          </button>
         </nav>
 
         {errorMsg && (
@@ -380,7 +481,6 @@ export default function Home() {
               </div>
             </section>
 
-            {/* Dos formularios separados: Potrero físico + Lote/Categoría */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <section className="bg-white rounded-xl border border-stone-200 p-5 shadow-sm">
                 <h2 className="text-base font-semibold mb-3">1. Nuevo potrero (físico)</h2>
@@ -442,11 +542,11 @@ export default function Home() {
                       onChange={(e) => setCategoriaLote(e.target.value)}
                       className="border border-stone-300 rounded-lg px-3 py-2 text-sm bg-white"
                     >
-                      <option value="Terneros">Terneros</option>
-                      <option value="Novillos">Novillos</option>
-                      <option value="Vaquillonas">Vaquillonas</option>
-                      <option value="Vacas con cría">Vacas con cría</option>
-                      <option value="Toros">Toros</option>
+                      {CATEGORIAS.map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
                     </select>
                     <input
                       type="number"
@@ -501,7 +601,8 @@ export default function Home() {
                       potreros.map((p) => {
                         const susLotes = lotesDePotrero(p.id);
                         const totalCab = cabezasEnPotrero(p.id);
-                        const carga = p.hectareas > 0 ? (totalCab / Number(p.hectareas)).toFixed(2) : "0.00";
+                        const carga =
+                          p.hectareas > 0 ? (totalCab / Number(p.hectareas)).toFixed(2) : "0.00";
                         return (
                           <tr key={p.id} className="hover:bg-stone-50 align-top">
                             <td className="px-6 py-4 font-medium">{p.nombre}</td>
@@ -562,10 +663,14 @@ export default function Home() {
               <h2 className="text-lg font-semibold mb-4">Registrar nuevo pesaje</h2>
               {potreros.length === 0 ? (
                 <p className="text-sm text-stone-600">
-                  Primero carga al menos un potrero en la pestaña anterior para poder registrar pesajes.
+                  Primero carga al menos un potrero en la pestaña anterior para poder registrar
+                  pesajes.
                 </p>
               ) : (
-                <form onSubmit={agregarPesaje} className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-6 gap-3">
+                <form
+                  onSubmit={agregarPesaje}
+                  className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-6 gap-3"
+                >
                   <select
                     value={potreroId}
                     onChange={(e) => setPotreroId(e.target.value)}
@@ -648,7 +753,8 @@ export default function Home() {
                     ) : pesajes.length === 0 ? (
                       <tr>
                         <td colSpan={7} className="px-6 py-6 text-center text-stone-500">
-                          Todavía no hay pesajes registrados. Carga dos en distintas fechas para ver el ADPV.
+                          Todavía no hay pesajes registrados. Carga dos en distintas fechas para ver
+                          el ADPV.
                         </td>
                       </tr>
                     ) : (
@@ -695,17 +801,23 @@ export default function Home() {
 
               {potreros.length < 2 || lotesActivos.length === 0 ? (
                 <p className="text-sm text-stone-600">
-                  Necesitas al menos 2 potreros y 1 lote con cabezas cargadas para registrar un movimiento.
+                  Necesitas al menos 2 potreros y 1 lote con cabezas cargadas para registrar un
+                  movimiento.
                 </p>
               ) : (
-                <form onSubmit={registrarMovimiento} className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-6 gap-3">
+                <form
+                  onSubmit={registrarMovimiento}
+                  className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-6 gap-3"
+                >
                   <select
                     value={loteOrigenId}
                     onChange={(e) => setLoteOrigenId(e.target.value)}
                     className="border border-stone-300 rounded-lg px-3 py-2 text-sm bg-white md:col-span-2"
                     required
                   >
-                    <option value="" disabled>Lote origen...</option>
+                    <option value="" disabled>
+                      Lote origen...
+                    </option>
                     {lotesActivos.map((l) => (
                       <option key={l.id} value={l.id}>
                         {nombrePotrero(l.potrero_id)} — {l.cabezas} {l.categoria} ({l.nombre_lote})
@@ -718,7 +830,9 @@ export default function Home() {
                     className="border border-stone-300 rounded-lg px-3 py-2 text-sm bg-white md:col-span-2"
                     required
                   >
-                    <option value="" disabled>Potrero destino...</option>
+                    <option value="" disabled>
+                      Potrero destino...
+                    </option>
                     {potreros.map((p) => (
                       <option key={p.id} value={p.id}>
                         Destino: {p.nombre} ({cabezasEnPotrero(p.id)} cab)
@@ -811,6 +925,154 @@ export default function Home() {
                           <td className="px-6 py-3 font-semibold">{m.cabezas}</td>
                           <td className="px-6 py-3">{m.motivo}</td>
                           <td className="px-6 py-3 text-stone-600">{m.observacion || "—"}</td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+        )}
+
+        {tab === "sanidad" && (
+          <div className="space-y-6">
+            <section className="bg-white rounded-xl border border-stone-200 p-6 shadow-sm">
+              <h2 className="text-lg font-semibold mb-4">Registrar tratamiento sanitario</h2>
+              {potreros.length === 0 ? (
+                <p className="text-sm text-stone-600">
+                  Primero carga al menos un potrero para registrar tratamientos.
+                </p>
+              ) : (
+                <form
+                  onSubmit={agregarSanidad}
+                  className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-6 gap-3"
+                >
+                  <input
+                    type="date"
+                    value={sanFecha}
+                    onChange={(e) => setSanFecha(e.target.value)}
+                    className="border border-stone-300 rounded-lg px-3 py-2 text-sm"
+                    required
+                  />
+
+                  <select
+                    value={sanPotreroId}
+                    onChange={(e) => {
+                      setSanPotreroId(e.target.value);
+                      setSanLoteId("");
+                    }}
+                    className="border border-stone-300 rounded-lg px-3 py-2 text-sm bg-white md:col-span-2"
+                    required
+                  >
+                    {potreros.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        Potrero: {p.nombre} ({cabezasEnPotrero(p.id)} cab)
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    value={sanLoteId}
+                    onChange={(e) => setSanLoteId(e.target.value)}
+                    className="border border-stone-300 rounded-lg px-3 py-2 text-sm bg-white md:col-span-2"
+                  >
+                    <option value="">Lote: Todo el potrero</option>
+                    {lotesDelPotreroSanidad.map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {l.cabezas} {l.categoria} ({l.nombre_lote})
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    value={sanTipo}
+                    onChange={(e) => setSanTipo(e.target.value)}
+                    className="border border-stone-300 rounded-lg px-3 py-2 text-sm bg-white"
+                  >
+                    {TIPOS_SANIDAD.map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </select>
+
+                  <input
+                    type="text"
+                    placeholder="Producto (ej. Aftosa, Ivermectina)"
+                    value={sanProducto}
+                    onChange={(e) => setSanProducto(e.target.value)}
+                    className="border border-stone-300 rounded-lg px-3 py-2 text-sm md:col-span-3"
+                    required
+                  />
+
+                  <input
+                    type="number"
+                    placeholder="Cabezas"
+                    min="1"
+                    value={sanCabezas}
+                    onChange={(e) => setSanCabezas(e.target.value)}
+                    className="border border-stone-300 rounded-lg px-3 py-2 text-sm"
+                    required
+                  />
+
+                  <button
+                    type="submit"
+                    className="bg-emerald-700 hover:bg-emerald-800 text-white font-medium text-sm rounded-lg px-4 py-2 transition md:col-span-2"
+                  >
+                    Guardar
+                  </button>
+                </form>
+              )}
+            </section>
+
+            <section className="bg-white rounded-xl border border-stone-200 shadow-sm overflow-hidden">
+              <div className="px-6 py-4 border-b border-stone-200">
+                <h2 className="text-lg font-semibold">Historial sanitario</h2>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="bg-stone-100 text-stone-600 uppercase text-xs">
+                    <tr>
+                      <th className="px-6 py-3">Fecha</th>
+                      <th className="px-6 py-3">Potrero</th>
+                      <th className="px-6 py-3">Lote</th>
+                      <th className="px-6 py-3">Tipo</th>
+                      <th className="px-6 py-3">Producto</th>
+                      <th className="px-6 py-3">Cabezas</th>
+                      <th className="px-6 py-3 text-right">Acción</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-stone-200">
+                    {cargando ? (
+                      <tr>
+                        <td colSpan={7} className="px-6 py-6 text-center text-stone-500">
+                          Cargando sanidad...
+                        </td>
+                      </tr>
+                    ) : sanidad.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="px-6 py-6 text-center text-stone-500">
+                          Todavía no hay tratamientos registrados.
+                        </td>
+                      </tr>
+                    ) : (
+                      sanidad.map((s) => (
+                        <tr key={s.id} className="hover:bg-stone-50">
+                          <td className="px-6 py-3 whitespace-nowrap">{s.fecha}</td>
+                          <td className="px-6 py-3 font-medium">{nombrePotrero(s.potrero_id)}</td>
+                          <td className="px-6 py-3 text-stone-600">{etiquetaLote(s.lote_id)}</td>
+                          <td className="px-6 py-3">{s.tipo}</td>
+                          <td className="px-6 py-3 font-medium">{s.producto}</td>
+                          <td className="px-6 py-3 font-semibold">{s.cabezas_tratadas}</td>
+                          <td className="px-6 py-3 text-right">
+                            <button
+                              onClick={() => eliminarSanidad(s.id)}
+                              className="text-red-600 hover:text-red-800 text-xs font-medium"
+                            >
+                              Quitar
+                            </button>
+                          </td>
                         </tr>
                       ))
                     )}
