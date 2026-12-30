@@ -24,6 +24,16 @@ const TIPOS_SANIDAD = [
   "Suplementación",
 ] as const;
 
+const RUBROS_AGENDA = [
+  "Sanidad",
+  "Movimiento",
+  "Pesaje",
+  "Manga",
+  "Alambrado / Aguada",
+  "Maquinaria",
+  "Otro",
+] as const;
+
 interface Potrero {
   id: number;
   nombre: string;
@@ -67,14 +77,45 @@ interface Sanidad {
   cabezas_tratadas: number;
 }
 
+interface TrabajoProgramado {
+  id: number;
+  fecha_programada: string;
+  rubro: string;
+  titulo: string;
+  potrero_id: number | null;
+  lote_id: number | null;
+  cabezas: number | null;
+  estado: "Pendiente" | "Hecho";
+  observacion: string;
+}
+
+interface OperacionHacienda {
+  id: number;
+  tipo: "Compra" | "Venta" | "Mortandad";
+  fecha: string;
+  potrero_id: number;
+  lote_id: number | null;
+  categoria: string;
+  nombre_lote: string;
+  cabezas: number;
+  peso_prom_kg: number | null;
+  importe_total: number;
+  contraparte: string;
+  observacion: string;
+}
+
 export default function Home() {
-  const [tab, setTab] = useState<"potreros" | "pesajes" | "movimientos" | "sanidad">("potreros");
+  const [tab, setTab] = useState<
+    "potreros" | "pesajes" | "movimientos" | "sanidad" | "agenda" | "operaciones"
+  >("potreros");
 
   const [potreros, setPotreros] = useState<Potrero[]>([]);
   const [lotes, setLotes] = useState<Lote[]>([]);
   const [pesajes, setPesajes] = useState<Pesaje[]>([]);
   const [movimientos, setMovimientos] = useState<Movimiento[]>([]);
   const [sanidad, setSanidad] = useState<Sanidad[]>([]);
+  const [trabajos, setTrabajos] = useState<TrabajoProgramado[]>([]);
+  const [operaciones, setOperaciones] = useState<OperacionHacienda[]>([]);
   const [cargando, setCargando] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -104,7 +145,7 @@ export default function Home() {
   const [obsMov, setObsMov] = useState("");
   const [guardandoMov, setGuardandoMov] = useState(false);
 
-  // Formulario Sanidad (solo lo esencial)
+  // Formulario Sanidad
   const [sanPotreroId, setSanPotreroId] = useState("");
   const [sanLoteId, setSanLoteId] = useState("");
   const [sanFecha, setSanFecha] = useState("");
@@ -112,11 +153,43 @@ export default function Home() {
   const [sanProducto, setSanProducto] = useState("");
   const [sanCabezas, setSanCabezas] = useState("");
 
+  // Formulario Agenda
+  const [agFecha, setAgFecha] = useState("");
+  const [agRubro, setAgRubro] = useState<string>("Sanidad");
+  const [agTitulo, setAgTitulo] = useState("");
+  const [agPotreroId, setAgPotreroId] = useState("");
+  const [agLoteId, setAgLoteId] = useState("");
+  const [agCabezas, setAgCabezas] = useState("");
+  const [agObs, setAgObs] = useState("");
+  const [filtroAgenda, setFiltroAgenda] = useState<"Pendiente" | "Hecho" | "Todos">("Pendiente");
+
+  // Formulario Compras / Ventas / Mortandad
+  const [opTipo, setOpTipo] = useState<"Compra" | "Venta" | "Mortandad">("Venta");
+  const [opFecha, setOpFecha] = useState("");
+  const [opPotreroId, setOpPotreroId] = useState("");
+  const [opLoteId, setOpLoteId] = useState("");
+  const [opCategoria, setOpCategoria] = useState<string>("Novillo");
+  const [opNombreLote, setOpNombreLote] = useState("");
+  const [opCabezas, setOpCabezas] = useState("");
+  const [opPesoProm, setOpPesoProm] = useState("");
+  const [opImporte, setOpImporte] = useState("");
+  const [opContraparte, setOpContraparte] = useState("");
+  const [opObs, setOpObs] = useState("");
+  const [guardandoOp, setGuardandoOp] = useState(false);
+
   async function cargarDatos() {
     setCargando(true);
     setErrorMsg(null);
 
-    const [resPotreros, resLotes, resPesajes, resMovimientos, resSanidad] = await Promise.all([
+    const [
+      resPotreros,
+      resLotes,
+      resPesajes,
+      resMovimientos,
+      resSanidad,
+      resTrabajos,
+      resOperaciones,
+    ] = await Promise.all([
       supabase.from("potreros").select("id, nombre, hectareas").order("id", { ascending: false }),
       supabase
         .from("lotes")
@@ -137,6 +210,20 @@ export default function Home() {
         .select("id, potrero_id, lote_id, fecha, tipo, producto, cabezas_tratadas")
         .order("fecha", { ascending: false })
         .order("id", { ascending: false }),
+      supabase
+        .from("trabajos_programados")
+        .select(
+          "id, fecha_programada, rubro, titulo, potrero_id, lote_id, cabezas, estado, observacion"
+        )
+        .order("fecha_programada", { ascending: true })
+        .order("id", { ascending: false }),
+      supabase
+        .from("operaciones_hacienda")
+        .select(
+          "id, tipo, fecha, potrero_id, lote_id, categoria, nombre_lote, cabezas, peso_prom_kg, importe_total, contraparte, observacion"
+        )
+        .order("fecha", { ascending: false })
+        .order("id", { ascending: false }),
     ]);
 
     if (resPotreros.error) {
@@ -148,6 +235,7 @@ export default function Home() {
       if (!potreroId && lista.length > 0) setPotreroId(String(lista[0].id));
       if (!destinoId && lista.length > 1) setDestinoId(String(lista[1].id));
       if (!sanPotreroId && lista.length > 0) setSanPotreroId(String(lista[0].id));
+      if (!opPotreroId && lista.length > 0) setOpPotreroId(String(lista[0].id));
     }
 
     if (resLotes.error) {
@@ -158,6 +246,9 @@ export default function Home() {
       const lotesConStock = listaLotes.filter((l) => Number(l.cabezas) > 0);
       if (!loteOrigenId && lotesConStock.length > 0) {
         setLoteOrigenId(String(lotesConStock[0].id));
+      }
+      if (!opLoteId && lotesConStock.length > 0) {
+        setOpLoteId(String(lotesConStock[0].id));
       }
     }
 
@@ -179,6 +270,18 @@ export default function Home() {
       setSanidad(resSanidad.data ?? []);
     }
 
+    if (resTrabajos.error) {
+      setErrorMsg(`Error al leer agenda: ${resTrabajos.error.message}`);
+    } else {
+      setTrabajos((resTrabajos.data as TrabajoProgramado[]) ?? []);
+    }
+
+    if (resOperaciones.error) {
+      setErrorMsg(`Error al leer operaciones: ${resOperaciones.error.message}`);
+    } else {
+      setOperaciones((resOperaciones.data as OperacionHacienda[]) ?? []);
+    }
+
     setCargando(false);
   }
 
@@ -187,6 +290,8 @@ export default function Home() {
     setFecha((prev) => prev || hoy);
     setFechaMov((prev) => prev || hoy);
     setSanFecha((prev) => prev || hoy);
+    setAgFecha((prev) => prev || hoy);
+    setOpFecha((prev) => prev || hoy);
     cargarDatos();
   }, []);
 
@@ -361,6 +466,103 @@ export default function Home() {
     await cargarDatos();
   }
 
+  async function agregarTrabajo(e: React.FormEvent) {
+    e.preventDefault();
+    setErrorMsg(null);
+    if (!agFecha || !agTitulo.trim()) return;
+
+    const { error } = await supabase.from("trabajos_programados").insert({
+      fecha_programada: agFecha,
+      rubro: agRubro,
+      titulo: agTitulo.trim(),
+      potrero_id: agPotreroId ? Number(agPotreroId) : null,
+      lote_id: agLoteId ? Number(agLoteId) : null,
+      cabezas: agCabezas ? Number(agCabezas) : null,
+      estado: "Pendiente",
+      observacion: agObs.trim(),
+    });
+
+    if (error) {
+      setErrorMsg(`Error al programar trabajo: ${error.message}`);
+      return;
+    }
+
+    setAgTitulo("");
+    setAgCabezas("");
+    setAgObs("");
+    await cargarDatos();
+  }
+
+  async function toggleEstadoTrabajo(trabajo: TrabajoProgramado) {
+    setErrorMsg(null);
+    const nuevoEstado = trabajo.estado === "Pendiente" ? "Hecho" : "Pendiente";
+    const { error } = await supabase
+      .from("trabajos_programados")
+      .update({ estado: nuevoEstado })
+      .eq("id", trabajo.id);
+
+    if (error) {
+      setErrorMsg(`Error al actualizar trabajo: ${error.message}`);
+      return;
+    }
+    await cargarDatos();
+  }
+
+  async function eliminarTrabajo(id: number) {
+    setErrorMsg(null);
+    const { error } = await supabase.from("trabajos_programados").delete().eq("id", id);
+    if (error) {
+      setErrorMsg(`Error al quitar trabajo: ${error.message}`);
+      return;
+    }
+    await cargarDatos();
+  }
+
+  async function registrarOperacion(e: React.FormEvent) {
+    e.preventDefault();
+    setErrorMsg(null);
+    if (!opFecha || !opCabezas) return;
+
+    const loteSel = lotes.find((l) => String(l.id) === opLoteId);
+    const potreroEfectivo = opTipo === "Compra" ? opPotreroId : String(loteSel?.potrero_id ?? "");
+    const categoriaEfectiva = opTipo === "Compra" ? opCategoria : loteSel?.categoria ?? opCategoria;
+    const nombreLoteEfectivo =
+      opTipo === "Compra" ? opNombreLote.trim() || "Sin asignar" : loteSel?.nombre_lote ?? "Sin asignar";
+
+    if (!potreroEfectivo) {
+      setErrorMsg("Selecciona un potrero o lote válido.");
+      return;
+    }
+
+    setGuardandoOp(true);
+    const { error } = await supabase.rpc("registrar_operacion_hacienda", {
+      p_tipo: opTipo,
+      p_fecha: opFecha,
+      p_potrero_id: Number(potreroEfectivo),
+      p_lote_id: opTipo === "Compra" ? null : Number(opLoteId),
+      p_categoria: categoriaEfectiva,
+      p_nombre_lote: nombreLoteEfectivo,
+      p_cabezas: Number(opCabezas),
+      p_peso_prom_kg: opPesoProm ? Number(opPesoProm) : null,
+      p_importe_total: opImporte ? Number(opImporte) : 0,
+      p_contraparte: opContraparte.trim(),
+      p_observacion: opObs.trim(),
+    });
+    setGuardandoOp(false);
+
+    if (error) {
+      setErrorMsg(`No se pudo registrar la operación: ${error.message}`);
+      return;
+    }
+
+    setOpCabezas("");
+    setOpPesoProm("");
+    setOpImporte("");
+    setOpContraparte("");
+    setOpObs("");
+    await cargarDatos();
+  }
+
   function calcularADPV(actual: Pesaje): string {
     const anteriores = pesajes
       .filter(
@@ -382,7 +584,8 @@ export default function Home() {
     return `${adpv >= 0 ? "+" : ""}${adpv.toFixed(2)} kg/día`;
   }
 
-  function nombrePotrero(id: number): string {
+  function nombrePotrero(id: number | null): string {
+    if (!id) return "General / Campo";
     const p = potreros.find((item) => item.id === id);
     return p ? p.nombre : `Potrero #${id}`;
   }
@@ -393,9 +596,41 @@ export default function Home() {
     return l ? `${l.categoria} (${l.nombre_lote})` : `Lote #${id}`;
   }
 
+  function etiquetaFechaAgenda(fechaStr: string): { texto: string; atrasado: boolean } {
+    const hoyStr = new Date().toISOString().split("T")[0];
+    if (fechaStr < hoyStr) return { texto: `${fechaStr} · Atrasado`, atrasado: true };
+    if (fechaStr === hoyStr) return { texto: `${fechaStr} · Hoy`, atrasado: false };
+    return { texto: fechaStr, atrasado: false };
+  }
+
+  function formatoMoneda(valor: number): string {
+    return new Intl.NumberFormat("es-AR", {
+      style: "currency",
+      currency: "ARS",
+      maximumFractionDigits: 0,
+    }).format(Number(valor || 0));
+  }
+
   const loteOrigenActual = lotes.find((l) => String(l.id) === loteOrigenId);
   const lotesActivos = lotes.filter((l) => Number(l.cabezas) > 0);
   const lotesDelPotreroSanidad = lotes.filter((l) => String(l.potrero_id) === sanPotreroId);
+  const lotesDelPotreroAgenda = lotes.filter((l) => String(l.potrero_id) === agPotreroId);
+
+  const pendientesCount = trabajos.filter((t) => t.estado === "Pendiente").length;
+  const trabajosFiltrados = trabajos.filter((t) =>
+    filtroAgenda === "Todos" ? true : t.estado === filtroAgenda
+  );
+
+  const totalVentas = operaciones
+    .filter((o) => o.tipo === "Venta")
+    .reduce((acc, o) => acc + Number(o.importe_total || 0), 0);
+  const totalCompras = operaciones
+    .filter((o) => o.tipo === "Compra")
+    .reduce((acc, o) => acc + Number(o.importe_total || 0), 0);
+  const margenBruto = totalVentas - totalCompras;
+  const totalMortandad = operaciones
+    .filter((o) => o.tipo === "Mortandad")
+    .reduce((acc, o) => acc + Number(o.cabezas || 0), 0);
 
   return (
     <main className="min-h-screen bg-stone-50 text-stone-900 p-6 md:p-10">
@@ -406,11 +641,11 @@ export default function Home() {
               Gestión Ganadera
             </h1>
             <p className="text-sm text-stone-600">
-              Potreros, lotes por categoría, ADPV, movimientos y sanidad
+              Potreros, lotes, ADPV, movimientos, sanidad, agenda y cierre de hacienda
             </p>
           </div>
           <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-emerald-100 text-emerald-800 w-fit">
-            MVP v0.7 · Supabase
+            MVP v0.9 · Supabase
           </span>
         </header>
 
@@ -455,6 +690,26 @@ export default function Home() {
             }`}
           >
             Sanidad ({sanidad.length})
+          </button>
+          <button
+            onClick={() => setTab("agenda")}
+            className={`px-4 py-2 text-sm font-medium rounded-t-lg transition ${
+              tab === "agenda"
+                ? "bg-white border border-b-0 border-stone-200 text-emerald-800"
+                : "text-stone-600 hover:text-stone-900"
+            }`}
+          >
+            Agenda ({pendientesCount})
+          </button>
+          <button
+            onClick={() => setTab("operaciones")}
+            className={`px-4 py-2 text-sm font-medium rounded-t-lg transition ${
+              tab === "operaciones"
+                ? "bg-white border border-b-0 border-stone-200 text-emerald-800"
+                : "text-stone-600 hover:text-stone-900"
+            }`}
+          >
+            Compras / Ventas ({operaciones.length})
           </button>
         </nav>
 
@@ -1072,6 +1327,468 @@ export default function Home() {
                             >
                               Quitar
                             </button>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+        )}
+
+        {tab === "agenda" && (
+          <div className="space-y-6">
+            <section className="bg-white rounded-xl border border-stone-200 p-6 shadow-sm">
+              <h2 className="text-lg font-semibold mb-4">Programar futuro trabajo</h2>
+              <form
+                onSubmit={agregarTrabajo}
+                className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-6 gap-3"
+              >
+                <input
+                  type="date"
+                  value={agFecha}
+                  onChange={(e) => setAgFecha(e.target.value)}
+                  className="border border-stone-300 rounded-lg px-3 py-2 text-sm"
+                  required
+                />
+
+                <select
+                  value={agRubro}
+                  onChange={(e) => setAgRubro(e.target.value)}
+                  className="border border-stone-300 rounded-lg px-3 py-2 text-sm bg-white"
+                >
+                  {RUBROS_AGENDA.map((r) => (
+                    <option key={r} value={r}>
+                      {r}
+                    </option>
+                  ))}
+                </select>
+
+                <input
+                  type="text"
+                  placeholder="Trabajo (ej. Vacunar aftosa, pasar a verdeo)"
+                  value={agTitulo}
+                  onChange={(e) => setAgTitulo(e.target.value)}
+                  className="border border-stone-300 rounded-lg px-3 py-2 text-sm sm:col-span-2 md:col-span-4"
+                  required
+                />
+
+                <select
+                  value={agPotreroId}
+                  onChange={(e) => {
+                    setAgPotreroId(e.target.value);
+                    setAgLoteId("");
+                  }}
+                  className="border border-stone-300 rounded-lg px-3 py-2 text-sm bg-white md:col-span-2"
+                >
+                  <option value="">Potrero: General / Campo</option>
+                  {potreros.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.nombre}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  value={agLoteId}
+                  onChange={(e) => setAgLoteId(e.target.value)}
+                  className="border border-stone-300 rounded-lg px-3 py-2 text-sm bg-white md:col-span-2"
+                >
+                  <option value="">Lote: Todos / No aplica</option>
+                  {lotesDelPotreroAgenda.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.cabezas} {l.categoria} ({l.nombre_lote})
+                    </option>
+                  ))}
+                </select>
+
+                <input
+                  type="number"
+                  placeholder="Cabezas (opc.)"
+                  min="1"
+                  value={agCabezas}
+                  onChange={(e) => setAgCabezas(e.target.value)}
+                  className="border border-stone-300 rounded-lg px-3 py-2 text-sm"
+                />
+
+                <button
+                  type="submit"
+                  className="bg-emerald-700 hover:bg-emerald-800 text-white font-medium text-sm rounded-lg px-4 py-2 transition"
+                >
+                  Programar
+                </button>
+
+                <input
+                  type="text"
+                  placeholder="Nota (opcional: pedir vacuna, llevar camión, revisar boyero...)"
+                  value={agObs}
+                  onChange={(e) => setAgObs(e.target.value)}
+                  className="border border-stone-300 rounded-lg px-3 py-2 text-sm sm:col-span-2 md:col-span-6"
+                />
+              </form>
+            </section>
+
+            <section className="bg-white rounded-xl border border-stone-200 shadow-sm overflow-hidden">
+              <div className="px-6 py-4 border-b border-stone-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <h2 className="text-lg font-semibold">Trabajos programados</h2>
+                <div className="flex gap-1.5">
+                  {(["Pendiente", "Hecho", "Todos"] as const).map((estado) => (
+                    <button
+                      key={estado}
+                      type="button"
+                      onClick={() => setFiltroAgenda(estado)}
+                      className={`px-3 py-1 rounded-full text-xs font-medium transition ${
+                        filtroAgenda === estado
+                          ? "bg-emerald-700 text-white"
+                          : "bg-stone-100 text-stone-700 hover:bg-stone-200"
+                      }`}
+                    >
+                      {estado === "Pendiente"
+                        ? "Pendientes"
+                        : estado === "Hecho"
+                        ? "Hechos"
+                        : "Todos"}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="bg-stone-100 text-stone-600 uppercase text-xs">
+                    <tr>
+                      <th className="px-6 py-3">Fecha</th>
+                      <th className="px-6 py-3">Rubro</th>
+                      <th className="px-6 py-3">Trabajo</th>
+                      <th className="px-6 py-3">Potrero / Lote</th>
+                      <th className="px-6 py-3">Cab.</th>
+                      <th className="px-6 py-3 text-right">Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-stone-200">
+                    {cargando ? (
+                      <tr>
+                        <td colSpan={6} className="px-6 py-6 text-center text-stone-500">
+                          Cargando agenda...
+                        </td>
+                      </tr>
+                    ) : trabajosFiltrados.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="px-6 py-6 text-center text-stone-500">
+                          No hay trabajos en este filtro.
+                        </td>
+                      </tr>
+                    ) : (
+                      trabajosFiltrados.map((t) => {
+                        const infoFecha = etiquetaFechaAgenda(t.fecha_programada);
+                        return (
+                          <tr
+                            key={t.id}
+                            className={`hover:bg-stone-50 ${
+                              t.estado === "Hecho" ? "opacity-65" : ""
+                            }`}
+                          >
+                            <td className="px-6 py-3 whitespace-nowrap">
+                              <span
+                                className={
+                                  t.estado === "Pendiente" && infoFecha.atrasado
+                                    ? "text-red-700 font-semibold"
+                                    : "font-medium"
+                                }
+                              >
+                                {infoFecha.texto}
+                              </span>
+                            </td>
+                            <td className="px-6 py-3">
+                              <span className="inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium bg-stone-100 text-stone-800">
+                                {t.rubro}
+                              </span>
+                            </td>
+                            <td className="px-6 py-3">
+                              <div
+                                className={`font-medium ${
+                                  t.estado === "Hecho" ? "line-through text-stone-500" : ""
+                                }`}
+                              >
+                                {t.titulo}
+                              </div>
+                              {t.observacion && (
+                                <div className="text-xs text-stone-500">{t.observacion}</div>
+                              )}
+                            </td>
+                            <td className="px-6 py-3">
+                              <div className="font-medium">{nombrePotrero(t.potrero_id)}</div>
+                              {t.lote_id && (
+                                <div className="text-xs text-stone-500">
+                                  {etiquetaLote(t.lote_id)}
+                                </div>
+                              )}
+                            </td>
+                            <td className="px-6 py-3 font-semibold">{t.cabezas ?? "—"}</td>
+                            <td className="px-6 py-3 text-right whitespace-nowrap space-x-3">
+                              <button
+                                type="button"
+                                onClick={() => toggleEstadoTrabajo(t)}
+                                className={`text-xs font-medium ${
+                                  t.estado === "Pendiente"
+                                    ? "text-emerald-700 hover:text-emerald-900"
+                                    : "text-stone-600 hover:text-stone-900"
+                                }`}
+                              >
+                                {t.estado === "Pendiente" ? "Marcar hecho" : "Reabrir"}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => eliminarTrabajo(t.id)}
+                                className="text-red-600 hover:text-red-800 text-xs font-medium"
+                              >
+                                Quitar
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+        )}
+
+        {tab === "operaciones" && (
+          <div className="space-y-6">
+            <section className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+              <div className="bg-white rounded-xl border border-stone-200 p-5 shadow-sm">
+                <p className="text-xs font-medium text-stone-500 uppercase">Ventas</p>
+                <p className="text-2xl font-bold text-emerald-700 mt-1">
+                  {formatoMoneda(totalVentas)}
+                </p>
+              </div>
+              <div className="bg-white rounded-xl border border-stone-200 p-5 shadow-sm">
+                <p className="text-xs font-medium text-stone-500 uppercase">Compras</p>
+                <p className="text-2xl font-bold text-stone-900 mt-1">
+                  {formatoMoneda(totalCompras)}
+                </p>
+              </div>
+              <div className="bg-white rounded-xl border border-stone-200 p-5 shadow-sm">
+                <p className="text-xs font-medium text-stone-500 uppercase">Margen Bruto</p>
+                <p
+                  className={`text-2xl font-bold mt-1 ${
+                    margenBruto >= 0 ? "text-emerald-800" : "text-red-700"
+                  }`}
+                >
+                  {formatoMoneda(margenBruto)}
+                </p>
+              </div>
+              <div className="bg-white rounded-xl border border-stone-200 p-5 shadow-sm">
+                <p className="text-xs font-medium text-stone-500 uppercase">Mortandad</p>
+                <p className="text-2xl font-bold text-red-700 mt-1">{totalMortandad} cab</p>
+              </div>
+            </section>
+
+            <section className="bg-white rounded-xl border border-stone-200 p-6 shadow-sm">
+              <h2 className="text-lg font-semibold mb-4">
+                Registrar compra, venta o mortandad
+              </h2>
+              <form
+                onSubmit={registrarOperacion}
+                className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-6 gap-3"
+              >
+                <select
+                  value={opTipo}
+                  onChange={(e) => setOpTipo(e.target.value as "Compra" | "Venta" | "Mortandad")}
+                  className="border border-stone-300 rounded-lg px-3 py-2 text-sm bg-white"
+                >
+                  <option value="Venta">Venta (- stock)</option>
+                  <option value="Compra">Compra (+ stock)</option>
+                  <option value="Mortandad">Mortandad (- stock)</option>
+                </select>
+
+                <input
+                  type="date"
+                  value={opFecha}
+                  onChange={(e) => setOpFecha(e.target.value)}
+                  className="border border-stone-300 rounded-lg px-3 py-2 text-sm"
+                  required
+                />
+
+                {opTipo === "Compra" ? (
+                  <>
+                    <select
+                      value={opPotreroId}
+                      onChange={(e) => setOpPotreroId(e.target.value)}
+                      className="border border-stone-300 rounded-lg px-3 py-2 text-sm bg-white md:col-span-2"
+                      required
+                    >
+                      {potreros.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          Potrero: {p.nombre} ({p.hectareas} ha)
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={opCategoria}
+                      onChange={(e) => setOpCategoria(e.target.value)}
+                      className="border border-stone-300 rounded-lg px-3 py-2 text-sm bg-white"
+                    >
+                      {CATEGORIAS.map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      placeholder="Nombre lote / tropa"
+                      value={opNombreLote}
+                      onChange={(e) => setOpNombreLote(e.target.value)}
+                      className="border border-stone-300 rounded-lg px-3 py-2 text-sm"
+                    />
+                  </>
+                ) : (
+                  <select
+                    value={opLoteId}
+                    onChange={(e) => setOpLoteId(e.target.value)}
+                    className="border border-stone-300 rounded-lg px-3 py-2 text-sm bg-white md:col-span-4"
+                    required
+                  >
+                    <option value="" disabled>
+                      Seleccionar lote con stock...
+                    </option>
+                    {lotesActivos.map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {nombrePotrero(l.potrero_id)} — {l.cabezas} {l.categoria} ({l.nombre_lote})
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                <input
+                  type="number"
+                  placeholder="Cabezas"
+                  min="1"
+                  value={opCabezas}
+                  onChange={(e) => setOpCabezas(e.target.value)}
+                  className="border border-stone-300 rounded-lg px-3 py-2 text-sm"
+                  required
+                />
+
+                <input
+                  type="number"
+                  placeholder="Peso prom. (kg)"
+                  min="1"
+                  step="any"
+                  value={opPesoProm}
+                  onChange={(e) => setOpPesoProm(e.target.value)}
+                  className="border border-stone-300 rounded-lg px-3 py-2 text-sm"
+                />
+
+                <input
+                  type="number"
+                  placeholder={opTipo === "Mortandad" ? "Importe (opc.)" : "Importe total ($)"}
+                  min="0"
+                  step="any"
+                  value={opImporte}
+                  onChange={(e) => setOpImporte(e.target.value)}
+                  className="border border-stone-300 rounded-lg px-3 py-2 text-sm"
+                />
+
+                <input
+                  type="text"
+                  placeholder={
+                    opTipo === "Compra"
+                      ? "Proveedor / Remate"
+                      : opTipo === "Venta"
+                      ? "Comprador / Frigorífico"
+                      : "Causa (opc.)"
+                  }
+                  value={opContraparte}
+                  onChange={(e) => setOpContraparte(e.target.value)}
+                  className="border border-stone-300 rounded-lg px-3 py-2 text-sm md:col-span-2"
+                />
+
+                <button
+                  type="submit"
+                  disabled={guardandoOp}
+                  className="bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white font-medium text-sm rounded-lg px-4 py-2 transition"
+                >
+                  {guardandoOp ? "Guardando..." : "Registrar"}
+                </button>
+
+                <input
+                  type="text"
+                  placeholder="Observación (opcional: DTE, guía, tropa...)"
+                  value={opObs}
+                  onChange={(e) => setOpObs(e.target.value)}
+                  className="border border-stone-300 rounded-lg px-3 py-2 text-sm sm:col-span-2 md:col-span-6"
+                />
+              </form>
+            </section>
+
+            <section className="bg-white rounded-xl border border-stone-200 shadow-sm overflow-hidden">
+              <div className="px-6 py-4 border-b border-stone-200">
+                <h2 className="text-lg font-semibold">Historial de compras, ventas y mortandad</h2>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="bg-stone-100 text-stone-600 uppercase text-xs">
+                    <tr>
+                      <th className="px-6 py-3">Fecha</th>
+                      <th className="px-6 py-3">Tipo</th>
+                      <th className="px-6 py-3">Potrero / Categoría</th>
+                      <th className="px-6 py-3">Cab.</th>
+                      <th className="px-6 py-3">Peso</th>
+                      <th className="px-6 py-3">Importe</th>
+                      <th className="px-6 py-3">Detalle</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-stone-200">
+                    {cargando ? (
+                      <tr>
+                        <td colSpan={7} className="px-6 py-6 text-center text-stone-500">
+                          Cargando operaciones...
+                        </td>
+                      </tr>
+                    ) : operaciones.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="px-6 py-6 text-center text-stone-500">
+                          Todavía no hay compras, ventas ni mortandad registradas.
+                        </td>
+                      </tr>
+                    ) : (
+                      operaciones.map((o) => (
+                        <tr key={o.id} className="hover:bg-stone-50">
+                          <td className="px-6 py-3 whitespace-nowrap">{o.fecha}</td>
+                          <td className="px-6 py-3">
+                            <span
+                              className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium ${
+                                o.tipo === "Venta"
+                                  ? "bg-emerald-100 text-emerald-800"
+                                  : o.tipo === "Compra"
+                                  ? "bg-sky-100 text-sky-800"
+                                  : "bg-red-100 text-red-800"
+                              }`}
+                            >
+                              {o.tipo}
+                            </span>
+                          </td>
+                          <td className="px-6 py-3">
+                            <div className="font-medium">{nombrePotrero(o.potrero_id)}</div>
+                            <div className="text-xs text-stone-500">
+                              {o.categoria} ({o.nombre_lote})
+                            </div>
+                          </td>
+                          <td className="px-6 py-3 font-semibold">{o.cabezas}</td>
+                          <td className="px-6 py-3">
+                            {o.peso_prom_kg ? `${o.peso_prom_kg} kg` : "—"}
+                          </td>
+                          <td className="px-6 py-3 font-medium">
+                            {o.importe_total > 0 ? formatoMoneda(o.importe_total) : "—"}
+                          </td>
+                          <td className="px-6 py-3 text-stone-600">
+                            {[o.contraparte, o.observacion].filter(Boolean).join(" · ") || "—"}
                           </td>
                         </tr>
                       ))
