@@ -7,9 +7,14 @@ interface Potrero {
   id: number;
   nombre: string;
   hectareas: number;
-  lote: string;
-  cabezas: number;
+}
+
+interface Lote {
+  id: number;
+  potrero_id: number;
+  nombre_lote: string;
   categoria: string;
+  cabezas: number;
 }
 
 interface Pesaje {
@@ -35,17 +40,21 @@ export default function Home() {
   const [tab, setTab] = useState<"potreros" | "pesajes" | "movimientos">("potreros");
 
   const [potreros, setPotreros] = useState<Potrero[]>([]);
+  const [lotes, setLotes] = useState<Lote[]>([]);
   const [pesajes, setPesajes] = useState<Pesaje[]>([]);
   const [movimientos, setMovimientos] = useState<Movimiento[]>([]);
   const [cargando, setCargando] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Formulario Potreros
-  const [nombre, setNombre] = useState("");
-  const [hectareas, setHectareas] = useState("");
-  const [lote, setLote] = useState("");
-  const [cabezas, setCabezas] = useState("");
-  const [categoria, setCategoria] = useState("Novillos");
+  // Formulario Potrero físico
+  const [nombrePotreroInput, setNombrePotreroInput] = useState("");
+  const [hectareasInput, setHectareasInput] = useState("");
+
+  // Formulario Lote
+  const [lotePotreroId, setLotePotreroId] = useState("");
+  const [nombreLote, setNombreLote] = useState("");
+  const [categoriaLote, setCategoriaLote] = useState("Novillos");
+  const [cabezasLote, setCabezasLote] = useState("");
 
   // Formulario Pesajes
   const [potreroId, setPotreroId] = useState("");
@@ -54,8 +63,8 @@ export default function Home() {
   const [cabezasPesadas, setCabezasPesadas] = useState("");
   const [observacion, setObservacion] = useState("");
 
-  // Formulario Movimientos
-  const [origenId, setOrigenId] = useState("");
+  // Formulario Movimientos (por lote)
+  const [loteOrigenId, setLoteOrigenId] = useState("");
   const [destinoId, setDestinoId] = useState("");
   const [fechaMov, setFechaMov] = useState("");
   const [cabezasMov, setCabezasMov] = useState("");
@@ -67,11 +76,15 @@ export default function Home() {
     setCargando(true);
     setErrorMsg(null);
 
-    const [resPotreros, resPesajes, resMovimientos] = await Promise.all([
+    const [resPotreros, resLotes, resPesajes, resMovimientos] = await Promise.all([
       supabase
         .from("potreros")
-        .select("id, nombre, hectareas, lote, cabezas, categoria")
+        .select("id, nombre, hectareas")
         .order("id", { ascending: false }),
+      supabase
+        .from("lotes")
+        .select("id, potrero_id, nombre_lote, categoria, cabezas")
+        .order("id", { ascending: true }),
       supabase
         .from("pesajes")
         .select("id, potrero_id, fecha, peso_promedio_kg, cabezas_pesadas, observacion")
@@ -89,14 +102,19 @@ export default function Home() {
     } else {
       const lista = resPotreros.data ?? [];
       setPotreros(lista);
-      if (!potreroId && lista.length > 0) {
-        setPotreroId(String(lista[0].id));
-      }
-      if (!origenId && lista.length > 0) {
-        setOrigenId(String(lista[0].id));
-      }
-      if (!destinoId && lista.length > 1) {
-        setDestinoId(String(lista[1].id));
+      if (!lotePotreroId && lista.length > 0) setLotePotreroId(String(lista[0].id));
+      if (!potreroId && lista.length > 0) setPotreroId(String(lista[0].id));
+      if (!destinoId && lista.length > 1) setDestinoId(String(lista[1].id));
+    }
+
+    if (resLotes.error) {
+      setErrorMsg(`Error al leer lotes: ${resLotes.error.message}`);
+    } else {
+      const listaLotes = resLotes.data ?? [];
+      setLotes(listaLotes);
+      const lotesConStock = listaLotes.filter((l) => Number(l.cabezas) > 0);
+      if (!loteOrigenId && lotesConStock.length > 0) {
+        setLoteOrigenId(String(lotesConStock[0].id));
       }
     }
 
@@ -122,21 +140,29 @@ export default function Home() {
     cargarDatos();
   }, []);
 
-  const totalCabezas = potreros.reduce((acc, p) => acc + Number(p.cabezas), 0);
+  const totalCabezas = lotes.reduce((acc, l) => acc + Number(l.cabezas), 0);
   const totalHectareas = potreros.reduce((acc, p) => acc + Number(p.hectareas), 0);
   const cargaPromedio = totalHectareas > 0 ? (totalCabezas / totalHectareas).toFixed(2) : "0.00";
+
+  function lotesDePotrero(id: number): Lote[] {
+    return lotes.filter((l) => l.potrero_id === id && Number(l.cabezas) > 0);
+  }
+
+  function cabezasEnPotrero(id: number): number {
+    return lotesDePotrero(id).reduce((acc, l) => acc + Number(l.cabezas), 0);
+  }
 
   async function agregarPotrero(e: React.FormEvent) {
     e.preventDefault();
     setErrorMsg(null);
-    if (!nombre.trim() || !hectareas || !cabezas) return;
+    if (!nombrePotreroInput.trim() || !hectareasInput) return;
 
     const { error } = await supabase.from("potreros").insert({
-      nombre: nombre.trim(),
-      hectareas: Number(hectareas),
-      lote: lote.trim() || "Sin asignar",
-      cabezas: Number(cabezas),
-      categoria,
+      nombre: nombrePotreroInput.trim(),
+      hectareas: Number(hectareasInput),
+      lote: "Ver tabla lotes",
+      categoria: "Mixto",
+      cabezas: 0,
     });
 
     if (error) {
@@ -144,10 +170,8 @@ export default function Home() {
       return;
     }
 
-    setNombre("");
-    setHectareas("");
-    setLote("");
-    setCabezas("");
+    setNombrePotreroInput("");
+    setHectareasInput("");
     await cargarDatos();
   }
 
@@ -156,6 +180,38 @@ export default function Home() {
     const { error } = await supabase.from("potreros").delete().eq("id", id);
     if (error) {
       setErrorMsg(`Error al quitar potrero: ${error.message}`);
+      return;
+    }
+    await cargarDatos();
+  }
+
+  async function agregarLote(e: React.FormEvent) {
+    e.preventDefault();
+    setErrorMsg(null);
+    if (!lotePotreroId || !cabezasLote) return;
+
+    const { error } = await supabase.from("lotes").insert({
+      potrero_id: Number(lotePotreroId),
+      nombre_lote: nombreLote.trim() || "Sin asignar",
+      categoria: categoriaLote,
+      cabezas: Number(cabezasLote),
+    });
+
+    if (error) {
+      setErrorMsg(`Error al guardar lote: ${error.message}`);
+      return;
+    }
+
+    setNombreLote("");
+    setCabezasLote("");
+    await cargarDatos();
+  }
+
+  async function eliminarLote(id: number) {
+    setErrorMsg(null);
+    const { error } = await supabase.from("lotes").delete().eq("id", id);
+    if (error) {
+      setErrorMsg(`Error al quitar lote: ${error.message}`);
       return;
     }
     await cargarDatos();
@@ -198,17 +254,12 @@ export default function Home() {
   async function registrarMovimiento(e: React.FormEvent) {
     e.preventDefault();
     setErrorMsg(null);
-    if (!origenId || !destinoId || !fechaMov || !cabezasMov) return;
-
-    if (origenId === destinoId) {
-      setErrorMsg("El potrero de origen y el de destino tienen que ser distintos.");
-      return;
-    }
+    if (!loteOrigenId || !destinoId || !fechaMov || !cabezasMov) return;
 
     setGuardandoMov(true);
-    const { error } = await supabase.rpc("registrar_movimiento_potrero", {
-      p_origen_id: Number(origenId),
-      p_destino_id: Number(destinoId),
+    const { error } = await supabase.rpc("mover_lote_potrero", {
+      p_lote_origen_id: Number(loteOrigenId),
+      p_destino_potrero_id: Number(destinoId),
       p_fecha: fechaMov,
       p_cabezas: Number(cabezasMov),
       p_motivo: motivoMov,
@@ -249,10 +300,11 @@ export default function Home() {
 
   function nombrePotrero(id: number): string {
     const p = potreros.find((item) => item.id === id);
-    return p ? `${p.nombre} (${p.lote})` : `Potrero #${id}`;
+    return p ? p.nombre : `Potrero #${id}`;
   }
 
-  const potreroOrigenActual = potreros.find((p) => String(p.id) === origenId);
+  const loteOrigenActual = lotes.find((l) => String(l.id) === loteOrigenId);
+  const lotesActivos = lotes.filter((l) => Number(l.cabezas) > 0);
 
   return (
     <main className="min-h-screen bg-stone-50 text-stone-900 p-6 md:p-10">
@@ -263,11 +315,11 @@ export default function Home() {
               Gestión Ganadera
             </h1>
             <p className="text-sm text-stone-600">
-              Potreros, ADPV y movimientos de hacienda con actualización automática de stock
+              Potreros con múltiples lotes/categorías, ADPV y movimientos atómicos
             </p>
           </div>
           <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-emerald-100 text-emerald-800 w-fit">
-            MVP v0.4 · Supabase
+            MVP v0.5 · Supabase
           </span>
         </header>
 
@@ -328,66 +380,97 @@ export default function Home() {
               </div>
             </section>
 
-            <section className="bg-white rounded-xl border border-stone-200 p-6 shadow-sm">
-              <h2 className="text-lg font-semibold mb-4">Cargar nuevo potrero / lote</h2>
-              <form onSubmit={agregarPotrero} className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-7 gap-3">
-                <input
-                  type="text"
-                  placeholder="Nombre potrero"
-                  value={nombre}
-                  onChange={(e) => setNombre(e.target.value)}
-                  className="border border-stone-300 rounded-lg px-3 py-2 text-sm md:col-span-2"
-                  required
-                />
-                <input
-                  type="number"
-                  placeholder="Hectáreas"
-                  min="1"
-                  step="any"
-                  value={hectareas}
-                  onChange={(e) => setHectareas(e.target.value)}
-                  className="border border-stone-300 rounded-lg px-3 py-2 text-sm"
-                  required
-                />
-                <input
-                  type="text"
-                  placeholder="Lote / Tropa"
-                  value={lote}
-                  onChange={(e) => setLote(e.target.value)}
-                  className="border border-stone-300 rounded-lg px-3 py-2 text-sm"
-                />
-                <select
-                  value={categoria}
-                  onChange={(e) => setCategoria(e.target.value)}
-                  className="border border-stone-300 rounded-lg px-3 py-2 text-sm bg-white"
-                >
-                  <option value="Terneros">Terneros</option>
-                  <option value="Novillos">Novillos</option>
-                  <option value="Vaquillonas">Vaquillonas</option>
-                  <option value="Vacas con cría">Vacas con cría</option>
-                  <option value="Toros">Toros</option>
-                </select>
-                <input
-                  type="number"
-                  placeholder="Cabezas"
-                  min="0"
-                  value={cabezas}
-                  onChange={(e) => setCabezas(e.target.value)}
-                  className="border border-stone-300 rounded-lg px-3 py-2 text-sm"
-                  required
-                />
-                <button
-                  type="submit"
-                  className="bg-emerald-700 hover:bg-emerald-800 text-white font-medium text-sm rounded-lg px-4 py-2 transition"
-                >
-                  Agregar
-                </button>
-              </form>
-            </section>
+            {/* Dos formularios separados: Potrero físico + Lote/Categoría */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <section className="bg-white rounded-xl border border-stone-200 p-5 shadow-sm">
+                <h2 className="text-base font-semibold mb-3">1. Nuevo potrero (físico)</h2>
+                <form onSubmit={agregarPotrero} className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <input
+                    type="text"
+                    placeholder="Nombre (ej. Potrero Norte)"
+                    value={nombrePotreroInput}
+                    onChange={(e) => setNombrePotreroInput(e.target.value)}
+                    className="border border-stone-300 rounded-lg px-3 py-2 text-sm sm:col-span-2"
+                    required
+                  />
+                  <input
+                    type="number"
+                    placeholder="Hectáreas"
+                    min="1"
+                    step="any"
+                    value={hectareasInput}
+                    onChange={(e) => setHectareasInput(e.target.value)}
+                    className="border border-stone-300 rounded-lg px-3 py-2 text-sm"
+                    required
+                  />
+                  <button
+                    type="submit"
+                    className="bg-stone-800 hover:bg-stone-900 text-white font-medium text-sm rounded-lg px-4 py-2 transition sm:col-span-3"
+                  >
+                    Crear potrero
+                  </button>
+                </form>
+              </section>
+
+              <section className="bg-white rounded-xl border border-stone-200 p-5 shadow-sm">
+                <h2 className="text-base font-semibold mb-3">2. Cargar lote / categoría en potrero</h2>
+                {potreros.length === 0 ? (
+                  <p className="text-sm text-stone-500">Crea primero un potrero a la izquierda.</p>
+                ) : (
+                  <form onSubmit={agregarLote} className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <select
+                      value={lotePotreroId}
+                      onChange={(e) => setLotePotreroId(e.target.value)}
+                      className="border border-stone-300 rounded-lg px-3 py-2 text-sm bg-white"
+                      required
+                    >
+                      {potreros.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.nombre} ({p.hectareas} ha)
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      placeholder="Nombre lote / tropa"
+                      value={nombreLote}
+                      onChange={(e) => setNombreLote(e.target.value)}
+                      className="border border-stone-300 rounded-lg px-3 py-2 text-sm"
+                    />
+                    <select
+                      value={categoriaLote}
+                      onChange={(e) => setCategoriaLote(e.target.value)}
+                      className="border border-stone-300 rounded-lg px-3 py-2 text-sm bg-white"
+                    >
+                      <option value="Terneros">Terneros</option>
+                      <option value="Novillos">Novillos</option>
+                      <option value="Vaquillonas">Vaquillonas</option>
+                      <option value="Vacas con cría">Vacas con cría</option>
+                      <option value="Toros">Toros</option>
+                    </select>
+                    <input
+                      type="number"
+                      placeholder="Cabezas"
+                      min="1"
+                      value={cabezasLote}
+                      onChange={(e) => setCabezasLote(e.target.value)}
+                      className="border border-stone-300 rounded-lg px-3 py-2 text-sm"
+                      required
+                    />
+                    <button
+                      type="submit"
+                      className="bg-emerald-700 hover:bg-emerald-800 text-white font-medium text-sm rounded-lg px-4 py-2 transition sm:col-span-2"
+                    >
+                      Agregar lote al potrero
+                    </button>
+                  </form>
+                )}
+              </section>
+            </div>
 
             <section className="bg-white rounded-xl border border-stone-200 shadow-sm overflow-hidden">
               <div className="px-6 py-4 border-b border-stone-200">
-                <h2 className="text-lg font-semibold">Potreros activos</h2>
+                <h2 className="text-lg font-semibold">Potreros activos y sus lotes</h2>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-sm">
@@ -395,9 +478,8 @@ export default function Home() {
                     <tr>
                       <th className="px-6 py-3">Potrero</th>
                       <th className="px-6 py-3">Hectáreas</th>
-                      <th className="px-6 py-3">Lote / Tropa</th>
-                      <th className="px-6 py-3">Categoría</th>
-                      <th className="px-6 py-3">Cabezas</th>
+                      <th className="px-6 py-3">Lotes / Categorías adentro</th>
+                      <th className="px-6 py-3">Total Cab.</th>
                       <th className="px-6 py-3">Carga (cab/ha)</th>
                       <th className="px-6 py-3 text-right">Acción</th>
                     </tr>
@@ -405,33 +487,62 @@ export default function Home() {
                   <tbody className="divide-y divide-stone-200">
                     {cargando ? (
                       <tr>
-                        <td colSpan={7} className="px-6 py-6 text-center text-stone-500">
+                        <td colSpan={6} className="px-6 py-6 text-center text-stone-500">
                           Cargando desde Supabase...
                         </td>
                       </tr>
                     ) : potreros.length === 0 ? (
                       <tr>
-                        <td colSpan={7} className="px-6 py-6 text-center text-stone-500">
-                          Todavía no hay potreros cargados. Agrega el primero arriba.
+                        <td colSpan={6} className="px-6 py-6 text-center text-stone-500">
+                          Todavía no hay potreros cargados.
                         </td>
                       </tr>
                     ) : (
                       potreros.map((p) => {
-                        const carga = p.hectareas > 0 ? (Number(p.cabezas) / Number(p.hectareas)).toFixed(2) : "0.00";
+                        const susLotes = lotesDePotrero(p.id);
+                        const totalCab = cabezasEnPotrero(p.id);
+                        const carga = p.hectareas > 0 ? (totalCab / Number(p.hectareas)).toFixed(2) : "0.00";
                         return (
-                          <tr key={p.id} className="hover:bg-stone-50">
-                            <td className="px-6 py-3 font-medium">{p.nombre}</td>
-                            <td className="px-6 py-3">{p.hectareas} ha</td>
-                            <td className="px-6 py-3">{p.lote}</td>
-                            <td className="px-6 py-3">{p.categoria}</td>
-                            <td className="px-6 py-3 font-semibold">{p.cabezas}</td>
-                            <td className="px-6 py-3 text-emerald-700 font-medium">{carga}</td>
-                            <td className="px-6 py-3 text-right">
+                          <tr key={p.id} className="hover:bg-stone-50 align-top">
+                            <td className="px-6 py-4 font-medium">{p.nombre}</td>
+                            <td className="px-6 py-4 whitespace-nowrap">{p.hectareas} ha</td>
+                            <td className="px-6 py-4">
+                              {susLotes.length === 0 ? (
+                                <span className="text-xs text-stone-400">Vacío</span>
+                              ) : (
+                                <div className="flex flex-wrap gap-2">
+                                  {susLotes.map((l) => (
+                                    <span
+                                      key={l.id}
+                                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-50 text-emerald-900 border border-emerald-200"
+                                    >
+                                      <span>
+                                        {l.cabezas} {l.categoria}
+                                        {l.nombre_lote && l.nombre_lote !== "Sin asignar"
+                                          ? ` (${l.nombre_lote})`
+                                          : ""}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() => eliminarLote(l.id)}
+                                        title="Quitar este lote"
+                                        className="text-emerald-600 hover:text-red-600 font-bold ml-0.5"
+                                      >
+                                        ×
+                                      </button>
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                            </td>
+                            <td className="px-6 py-4 font-semibold">{totalCab}</td>
+                            <td className="px-6 py-4 text-emerald-700 font-medium">{carga}</td>
+                            <td className="px-6 py-4 text-right whitespace-nowrap">
                               <button
                                 onClick={() => eliminarPotrero(p.id)}
                                 className="text-red-600 hover:text-red-800 text-xs font-medium"
                               >
-                                Quitar
+                                Quitar potrero
                               </button>
                             </td>
                           </tr>
@@ -463,7 +574,7 @@ export default function Home() {
                   >
                     {potreros.map((p) => (
                       <option key={p.id} value={p.id}>
-                        {p.nombre} ({p.lote})
+                        {p.nombre} ({cabezasEnPotrero(p.id)} cab)
                       </option>
                     ))}
                   </select>
@@ -501,7 +612,7 @@ export default function Home() {
                   </button>
                   <input
                     type="text"
-                    placeholder="Observación (opcional: destete, ingreso a verdeos, balanza...)"
+                    placeholder="Observación (opcional: categoría, destete, balanza...)"
                     value={observacion}
                     onChange={(e) => setObservacion(e.target.value)}
                     className="border border-stone-300 rounded-lg px-3 py-2 text-sm sm:col-span-2 md:col-span-6"
@@ -519,7 +630,7 @@ export default function Home() {
                   <thead className="bg-stone-100 text-stone-600 uppercase text-xs">
                     <tr>
                       <th className="px-6 py-3">Fecha</th>
-                      <th className="px-6 py-3">Potrero / Lote</th>
+                      <th className="px-6 py-3">Potrero</th>
                       <th className="px-6 py-3">Peso Prom.</th>
                       <th className="px-6 py-3">Cab.</th>
                       <th className="px-6 py-3">ADPV</th>
@@ -574,30 +685,30 @@ export default function Home() {
           <div className="space-y-6">
             <section className="bg-white rounded-xl border border-stone-200 p-6 shadow-sm">
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
-                <h2 className="text-lg font-semibold">Registrar movimiento entre potreros</h2>
-                {potreroOrigenActual && (
+                <h2 className="text-lg font-semibold">Mover lote entre potreros</h2>
+                {loteOrigenActual && (
                   <span className="text-xs font-medium bg-stone-100 text-stone-700 px-3 py-1 rounded-full w-fit">
-                    Stock en origen: {potreroOrigenActual.cabezas} cabezas
+                    Stock del lote: {loteOrigenActual.cabezas} cabezas
                   </span>
                 )}
               </div>
 
-              {potreros.length < 2 ? (
+              {potreros.length < 2 || lotesActivos.length === 0 ? (
                 <p className="text-sm text-stone-600">
-                  Necesitas al menos 2 potreros cargados para registrar un movimiento.
+                  Necesitas al menos 2 potreros y 1 lote con cabezas cargadas para registrar un movimiento.
                 </p>
               ) : (
                 <form onSubmit={registrarMovimiento} className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-6 gap-3">
                   <select
-                    value={origenId}
-                    onChange={(e) => setOrigenId(e.target.value)}
+                    value={loteOrigenId}
+                    onChange={(e) => setLoteOrigenId(e.target.value)}
                     className="border border-stone-300 rounded-lg px-3 py-2 text-sm bg-white md:col-span-2"
                     required
                   >
-                    <option value="" disabled>Origen...</option>
-                    {potreros.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        Origen: {p.nombre} ({p.cabezas} cab)
+                    <option value="" disabled>Lote origen...</option>
+                    {lotesActivos.map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {nombrePotrero(l.potrero_id)} — {l.cabezas} {l.categoria} ({l.nombre_lote})
                       </option>
                     ))}
                   </select>
@@ -607,10 +718,10 @@ export default function Home() {
                     className="border border-stone-300 rounded-lg px-3 py-2 text-sm bg-white md:col-span-2"
                     required
                   >
-                    <option value="" disabled>Destino...</option>
+                    <option value="" disabled>Potrero destino...</option>
                     {potreros.map((p) => (
                       <option key={p.id} value={p.id}>
-                        Destino: {p.nombre} ({p.cabezas} cab)
+                        Destino: {p.nombre} ({cabezasEnPotrero(p.id)} cab)
                       </option>
                     ))}
                   </select>
@@ -625,7 +736,7 @@ export default function Home() {
                     type="number"
                     placeholder="Cabezas"
                     min="1"
-                    max={potreroOrigenActual?.cabezas}
+                    max={loteOrigenActual?.cabezas}
                     value={cabezasMov}
                     onChange={(e) => setCabezasMov(e.target.value)}
                     className="border border-stone-300 rounded-lg px-3 py-2 text-sm"
@@ -654,7 +765,7 @@ export default function Home() {
                     disabled={guardandoMov}
                     className="bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white font-medium text-sm rounded-lg px-4 py-2 transition"
                   >
-                    {guardandoMov ? "Moviendo..." : "Mover tropa"}
+                    {guardandoMov ? "Moviendo..." : "Mover lote"}
                   </button>
                 </form>
               )}
@@ -673,7 +784,7 @@ export default function Home() {
                       <th className="px-6 py-3">Destino</th>
                       <th className="px-6 py-3">Cabezas</th>
                       <th className="px-6 py-3">Motivo</th>
-                      <th className="px-6 py-3">Obs.</th>
+                      <th className="px-6 py-3">Detalle / Obs.</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-stone-200">
