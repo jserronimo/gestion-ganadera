@@ -21,11 +21,22 @@ interface Pesaje {
   observacion: string;
 }
 
+interface Movimiento {
+  id: number;
+  origen_id: number;
+  destino_id: number;
+  fecha: string;
+  cabezas: number;
+  motivo: string;
+  observacion: string;
+}
+
 export default function Home() {
-  const [tab, setTab] = useState<"potreros" | "pesajes">("potreros");
+  const [tab, setTab] = useState<"potreros" | "pesajes" | "movimientos">("potreros");
 
   const [potreros, setPotreros] = useState<Potrero[]>([]);
   const [pesajes, setPesajes] = useState<Pesaje[]>([]);
+  const [movimientos, setMovimientos] = useState<Movimiento[]>([]);
   const [cargando, setCargando] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -43,11 +54,20 @@ export default function Home() {
   const [cabezasPesadas, setCabezasPesadas] = useState("");
   const [observacion, setObservacion] = useState("");
 
+  // Formulario Movimientos
+  const [origenId, setOrigenId] = useState("");
+  const [destinoId, setDestinoId] = useState("");
+  const [fechaMov, setFechaMov] = useState("");
+  const [cabezasMov, setCabezasMov] = useState("");
+  const [motivoMov, setMotivoMov] = useState("Rotación");
+  const [obsMov, setObsMov] = useState("");
+  const [guardandoMov, setGuardandoMov] = useState(false);
+
   async function cargarDatos() {
     setCargando(true);
     setErrorMsg(null);
 
-    const [resPotreros, resPesajes] = await Promise.all([
+    const [resPotreros, resPesajes, resMovimientos] = await Promise.all([
       supabase
         .from("potreros")
         .select("id, nombre, hectareas, lote, cabezas, categoria")
@@ -55,6 +75,11 @@ export default function Home() {
       supabase
         .from("pesajes")
         .select("id, potrero_id, fecha, peso_promedio_kg, cabezas_pesadas, observacion")
+        .order("fecha", { ascending: false })
+        .order("id", { ascending: false }),
+      supabase
+        .from("movimientos_potreros")
+        .select("id, origen_id, destino_id, fecha, cabezas, motivo, observacion")
         .order("fecha", { ascending: false })
         .order("id", { ascending: false }),
     ]);
@@ -67,6 +92,12 @@ export default function Home() {
       if (!potreroId && lista.length > 0) {
         setPotreroId(String(lista[0].id));
       }
+      if (!origenId && lista.length > 0) {
+        setOrigenId(String(lista[0].id));
+      }
+      if (!destinoId && lista.length > 1) {
+        setDestinoId(String(lista[1].id));
+      }
     }
 
     if (resPesajes.error) {
@@ -75,13 +106,21 @@ export default function Home() {
       setPesajes(resPesajes.data ?? []);
     }
 
+    if (resMovimientos.error) {
+      setErrorMsg(`Error al leer movimientos: ${resMovimientos.error.message}`);
+    } else {
+      setMovimientos(resMovimientos.data ?? []);
+    }
+
     setCargando(false);
   }
 
   useEffect(() => {
-  setFecha((prev) => prev || new Date().toISOString().split("T")[0]);
-  cargarDatos();
-}, []);
+    const hoy = new Date().toISOString().split("T")[0];
+    setFecha((prev) => prev || hoy);
+    setFechaMov((prev) => prev || hoy);
+    cargarDatos();
+  }, []);
 
   const totalCabezas = potreros.reduce((acc, p) => acc + Number(p.cabezas), 0);
   const totalHectareas = potreros.reduce((acc, p) => acc + Number(p.hectareas), 0);
@@ -156,6 +195,37 @@ export default function Home() {
     await cargarDatos();
   }
 
+  async function registrarMovimiento(e: React.FormEvent) {
+    e.preventDefault();
+    setErrorMsg(null);
+    if (!origenId || !destinoId || !fechaMov || !cabezasMov) return;
+
+    if (origenId === destinoId) {
+      setErrorMsg("El potrero de origen y el de destino tienen que ser distintos.");
+      return;
+    }
+
+    setGuardandoMov(true);
+    const { error } = await supabase.rpc("registrar_movimiento_potrero", {
+      p_origen_id: Number(origenId),
+      p_destino_id: Number(destinoId),
+      p_fecha: fechaMov,
+      p_cabezas: Number(cabezasMov),
+      p_motivo: motivoMov,
+      p_observacion: obsMov.trim(),
+    });
+    setGuardandoMov(false);
+
+    if (error) {
+      setErrorMsg(`No se pudo registrar el movimiento: ${error.message}`);
+      return;
+    }
+
+    setCabezasMov("");
+    setObsMov("");
+    await cargarDatos();
+  }
+
   function calcularADPV(actual: Pesaje): string {
     const anteriores = pesajes
       .filter(
@@ -182,6 +252,8 @@ export default function Home() {
     return p ? `${p.nombre} (${p.lote})` : `Potrero #${id}`;
   }
 
+  const potreroOrigenActual = potreros.find((p) => String(p.id) === origenId);
+
   return (
     <main className="min-h-screen bg-stone-50 text-stone-900 p-6 md:p-10">
       <div className="max-w-5xl mx-auto space-y-6">
@@ -191,16 +263,16 @@ export default function Home() {
               Gestión Ganadera
             </h1>
             <p className="text-sm text-stone-600">
-              Control de potreros, existencias y ganancia diaria de peso (ADPV)
+              Potreros, ADPV y movimientos de hacienda con actualización automática de stock
             </p>
           </div>
           <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-emerald-100 text-emerald-800 w-fit">
-            MVP v0.3 · Supabase
+            MVP v0.4 · Supabase
           </span>
         </header>
 
         {/* Pestañas */}
-        <nav className="flex gap-2 border-b border-stone-200">
+        <nav className="flex flex-wrap gap-2 border-b border-stone-200">
           <button
             onClick={() => setTab("potreros")}
             className={`px-4 py-2 text-sm font-medium rounded-t-lg transition ${
@@ -221,6 +293,16 @@ export default function Home() {
           >
             Pesajes y ADPV ({pesajes.length})
           </button>
+          <button
+            onClick={() => setTab("movimientos")}
+            className={`px-4 py-2 text-sm font-medium rounded-t-lg transition ${
+              tab === "movimientos"
+                ? "bg-white border border-b-0 border-stone-200 text-emerald-800"
+                : "text-stone-600 hover:text-stone-900"
+            }`}
+          >
+            Movimientos ({movimientos.length})
+          </button>
         </nav>
 
         {errorMsg && (
@@ -229,7 +311,7 @@ export default function Home() {
           </div>
         )}
 
-        {tab === "potreros" ? (
+        {tab === "potreros" && (
           <div className="space-y-6">
             <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="bg-white rounded-xl border border-stone-200 p-5 shadow-sm">
@@ -361,7 +443,9 @@ export default function Home() {
               </div>
             </section>
           </div>
-        ) : (
+        )}
+
+        {tab === "pesajes" && (
           <div className="space-y-6">
             <section className="bg-white rounded-xl border border-stone-200 p-6 shadow-sm">
               <h2 className="text-lg font-semibold mb-4">Registrar nuevo pesaje</h2>
@@ -478,6 +562,146 @@ export default function Home() {
                           </tr>
                         );
                       })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+        )}
+
+        {tab === "movimientos" && (
+          <div className="space-y-6">
+            <section className="bg-white rounded-xl border border-stone-200 p-6 shadow-sm">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
+                <h2 className="text-lg font-semibold">Registrar movimiento entre potreros</h2>
+                {potreroOrigenActual && (
+                  <span className="text-xs font-medium bg-stone-100 text-stone-700 px-3 py-1 rounded-full w-fit">
+                    Stock en origen: {potreroOrigenActual.cabezas} cabezas
+                  </span>
+                )}
+              </div>
+
+              {potreros.length < 2 ? (
+                <p className="text-sm text-stone-600">
+                  Necesitas al menos 2 potreros cargados para registrar un movimiento.
+                </p>
+              ) : (
+                <form onSubmit={registrarMovimiento} className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-6 gap-3">
+                  <select
+                    value={origenId}
+                    onChange={(e) => setOrigenId(e.target.value)}
+                    className="border border-stone-300 rounded-lg px-3 py-2 text-sm bg-white md:col-span-2"
+                    required
+                  >
+                    <option value="" disabled>Origen...</option>
+                    {potreros.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        Origen: {p.nombre} ({p.cabezas} cab)
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={destinoId}
+                    onChange={(e) => setDestinoId(e.target.value)}
+                    className="border border-stone-300 rounded-lg px-3 py-2 text-sm bg-white md:col-span-2"
+                    required
+                  >
+                    <option value="" disabled>Destino...</option>
+                    {potreros.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        Destino: {p.nombre} ({p.cabezas} cab)
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="date"
+                    value={fechaMov}
+                    onChange={(e) => setFechaMov(e.target.value)}
+                    className="border border-stone-300 rounded-lg px-3 py-2 text-sm"
+                    required
+                  />
+                  <input
+                    type="number"
+                    placeholder="Cabezas"
+                    min="1"
+                    max={potreroOrigenActual?.cabezas}
+                    value={cabezasMov}
+                    onChange={(e) => setCabezasMov(e.target.value)}
+                    className="border border-stone-300 rounded-lg px-3 py-2 text-sm"
+                    required
+                  />
+                  <select
+                    value={motivoMov}
+                    onChange={(e) => setMotivoMov(e.target.value)}
+                    className="border border-stone-300 rounded-lg px-3 py-2 text-sm bg-white md:col-span-2"
+                  >
+                    <option value="Rotación">Rotación</option>
+                    <option value="Aparte / Clasificación">Aparte / Clasificación</option>
+                    <option value="Ingreso a verdeo">Ingreso a verdeo</option>
+                    <option value="Sanidad / Manga">Sanidad / Manga</option>
+                    <option value="Destete">Destete</option>
+                  </select>
+                  <input
+                    type="text"
+                    placeholder="Observación (opcional)"
+                    value={obsMov}
+                    onChange={(e) => setObsMov(e.target.value)}
+                    className="border border-stone-300 rounded-lg px-3 py-2 text-sm md:col-span-3"
+                  />
+                  <button
+                    type="submit"
+                    disabled={guardandoMov}
+                    className="bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white font-medium text-sm rounded-lg px-4 py-2 transition"
+                  >
+                    {guardandoMov ? "Moviendo..." : "Mover tropa"}
+                  </button>
+                </form>
+              )}
+            </section>
+
+            <section className="bg-white rounded-xl border border-stone-200 shadow-sm overflow-hidden">
+              <div className="px-6 py-4 border-b border-stone-200">
+                <h2 className="text-lg font-semibold">Historial de movimientos</h2>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="bg-stone-100 text-stone-600 uppercase text-xs">
+                    <tr>
+                      <th className="px-6 py-3">Fecha</th>
+                      <th className="px-6 py-3">Origen</th>
+                      <th className="px-6 py-3">Destino</th>
+                      <th className="px-6 py-3">Cabezas</th>
+                      <th className="px-6 py-3">Motivo</th>
+                      <th className="px-6 py-3">Obs.</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-stone-200">
+                    {cargando ? (
+                      <tr>
+                        <td colSpan={6} className="px-6 py-6 text-center text-stone-500">
+                          Cargando movimientos...
+                        </td>
+                      </tr>
+                    ) : movimientos.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="px-6 py-6 text-center text-stone-500">
+                          Todavía no hay movimientos registrados.
+                        </td>
+                      </tr>
+                    ) : (
+                      movimientos.map((m) => (
+                        <tr key={m.id} className="hover:bg-stone-50">
+                          <td className="px-6 py-3 whitespace-nowrap">{m.fecha}</td>
+                          <td className="px-6 py-3 font-medium">{nombrePotrero(m.origen_id)}</td>
+                          <td className="px-6 py-3 font-medium text-emerald-800">
+                            {nombrePotrero(m.destino_id)}
+                          </td>
+                          <td className="px-6 py-3 font-semibold">{m.cabezas}</td>
+                          <td className="px-6 py-3">{m.motivo}</td>
+                          <td className="px-6 py-3 text-stone-600">{m.observacion || "—"}</td>
+                        </tr>
+                      ))
                     )}
                   </tbody>
                 </table>
