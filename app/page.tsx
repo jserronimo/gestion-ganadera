@@ -15,6 +15,18 @@ const CATEGORIAS = [
   "Ternera Hembra",
 ] as const;
 
+const EV_POR_CATEGORIA: Record<string, number> = {
+  Novillo: 1.0,
+  Novillito: 0.75,
+  Vaquillona: 0.75,
+  Vaquilla: 0.65,
+  Vaca: 1.0,
+  Toro: 1.2,
+  CUT: 1.0,
+  "Ternero Macho": 0.45,
+  "Ternera Hembra": 0.45,
+};
+
 const TIPOS_SANIDAD = [
   "Vacunación",
   "Desparasitación",
@@ -295,9 +307,10 @@ export default function Home() {
     cargarDatos();
   }, []);
 
-  const totalCabezas = lotes.reduce((acc, l) => acc + Number(l.cabezas), 0);
-  const totalHectareas = potreros.reduce((acc, p) => acc + Number(p.hectareas), 0);
-  const cargaPromedio = totalHectareas > 0 ? (totalCabezas / totalHectareas).toFixed(2) : "0.00";
+  function evDeLote(lote: Lote): number {
+    const factor = EV_POR_CATEGORIA[lote.categoria] ?? 1.0;
+    return Number(lote.cabezas) * factor;
+  }
 
   function lotesDePotrero(id: number): Lote[] {
     return lotes.filter((l) => l.potrero_id === id && Number(l.cabezas) > 0);
@@ -306,6 +319,16 @@ export default function Home() {
   function cabezasEnPotrero(id: number): number {
     return lotesDePotrero(id).reduce((acc, l) => acc + Number(l.cabezas), 0);
   }
+
+  function evEnPotrero(id: number): number {
+    return lotesDePotrero(id).reduce((acc, l) => acc + evDeLote(l), 0);
+  }
+
+  const totalCabezas = lotes.reduce((acc, l) => acc + Number(l.cabezas), 0);
+  const totalEV = lotes.reduce((acc, l) => acc + evDeLote(l), 0);
+  const totalHectareas = potreros.reduce((acc, p) => acc + Number(p.hectareas), 0);
+  const cargaPromedio = totalHectareas > 0 ? (totalCabezas / totalHectareas).toFixed(2) : "0.00";
+  const cargaPromedioEV = totalHectareas > 0 ? (totalEV / totalHectareas).toFixed(2) : "0.00";
 
   async function agregarPotrero(e: React.FormEvent) {
     e.preventDefault();
@@ -527,7 +550,9 @@ export default function Home() {
     const potreroEfectivo = opTipo === "Compra" ? opPotreroId : String(loteSel?.potrero_id ?? "");
     const categoriaEfectiva = opTipo === "Compra" ? opCategoria : loteSel?.categoria ?? opCategoria;
     const nombreLoteEfectivo =
-      opTipo === "Compra" ? opNombreLote.trim() || "Sin asignar" : loteSel?.nombre_lote ?? "Sin asignar";
+      opTipo === "Compra"
+        ? opNombreLote.trim() || "Sin asignar"
+        : loteSel?.nombre_lote ?? "Sin asignar";
 
     if (!potreroEfectivo) {
       setErrorMsg("Selecciona un potrero o lote válido.");
@@ -641,11 +666,11 @@ export default function Home() {
               Gestión Ganadera
             </h1>
             <p className="text-sm text-stone-600">
-              Potreros, lotes, ADPV, movimientos, sanidad, agenda y cierre de hacienda
+              Potreros, carga en EV/ha, ADPV, movimientos, sanidad, agenda y cierre de hacienda
             </p>
           </div>
           <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-emerald-100 text-emerald-800 w-fit">
-            MVP v0.9 · Supabase
+            MVP v0.9.1 · Supabase
           </span>
         </header>
 
@@ -721,10 +746,14 @@ export default function Home() {
 
         {tab === "potreros" && (
           <div className="space-y-6">
-            <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <section className="grid grid-cols-1 sm:grid-cols-4 gap-4">
               <div className="bg-white rounded-xl border border-stone-200 p-5 shadow-sm">
                 <p className="text-xs font-medium text-stone-500 uppercase">Total Cabezas</p>
                 <p className="text-3xl font-bold text-stone-900 mt-1">{totalCabezas}</p>
+              </div>
+              <div className="bg-white rounded-xl border border-stone-200 p-5 shadow-sm">
+                <p className="text-xs font-medium text-stone-500 uppercase">Total EV</p>
+                <p className="text-3xl font-bold text-stone-900 mt-1">{totalEV.toFixed(1)}</p>
               </div>
               <div className="bg-white rounded-xl border border-stone-200 p-5 shadow-sm">
                 <p className="text-xs font-medium text-stone-500 uppercase">Superficie Total</p>
@@ -732,7 +761,8 @@ export default function Home() {
               </div>
               <div className="bg-white rounded-xl border border-stone-200 p-5 shadow-sm">
                 <p className="text-xs font-medium text-stone-500 uppercase">Carga Promedio</p>
-                <p className="text-3xl font-bold text-emerald-700 mt-1">{cargaPromedio} cab/ha</p>
+                <p className="text-3xl font-bold text-emerald-700 mt-1">{cargaPromedioEV} EV/ha</p>
+                <p className="text-xs text-stone-500 mt-1">{cargaPromedio} cab/ha</p>
               </div>
             </section>
 
@@ -799,7 +829,7 @@ export default function Home() {
                     >
                       {CATEGORIAS.map((cat) => (
                         <option key={cat} value={cat}>
-                          {cat}
+                          {cat} (EV {EV_POR_CATEGORIA[cat]?.toFixed(2)})
                         </option>
                       ))}
                     </select>
@@ -834,8 +864,8 @@ export default function Home() {
                       <th className="px-6 py-3">Potrero</th>
                       <th className="px-6 py-3">Hectáreas</th>
                       <th className="px-6 py-3">Lotes / Categorías adentro</th>
-                      <th className="px-6 py-3">Total Cab.</th>
-                      <th className="px-6 py-3">Carga (cab/ha)</th>
+                      <th className="px-6 py-3">Cab. / EV</th>
+                      <th className="px-6 py-3">Carga (EV/ha)</th>
                       <th className="px-6 py-3 text-right">Acción</th>
                     </tr>
                   </thead>
@@ -856,8 +886,11 @@ export default function Home() {
                       potreros.map((p) => {
                         const susLotes = lotesDePotrero(p.id);
                         const totalCab = cabezasEnPotrero(p.id);
-                        const carga =
+                        const evPotrero = evEnPotrero(p.id);
+                        const cargaCab =
                           p.hectareas > 0 ? (totalCab / Number(p.hectareas)).toFixed(2) : "0.00";
+                        const cargaEV =
+                          p.hectareas > 0 ? (evPotrero / Number(p.hectareas)).toFixed(2) : "0.00";
                         return (
                           <tr key={p.id} className="hover:bg-stone-50 align-top">
                             <td className="px-6 py-4 font-medium">{p.nombre}</td>
@@ -876,7 +909,8 @@ export default function Home() {
                                         {l.cabezas} {l.categoria}
                                         {l.nombre_lote && l.nombre_lote !== "Sin asignar"
                                           ? ` (${l.nombre_lote})`
-                                          : ""}
+                                          : ""}{" "}
+                                        · {evDeLote(l).toFixed(1)} EV
                                       </span>
                                       <button
                                         type="button"
@@ -891,8 +925,14 @@ export default function Home() {
                                 </div>
                               )}
                             </td>
-                            <td className="px-6 py-4 font-semibold">{totalCab}</td>
-                            <td className="px-6 py-4 text-emerald-700 font-medium">{carga}</td>
+                            <td className="px-6 py-4 whitespace-nowrap">
+                              <div className="font-semibold">{totalCab} cab</div>
+                              <div className="text-xs text-stone-500">{evPotrero.toFixed(1)} EV</div>
+                            </td>
+                            <td className="px-6 py-4 whitespace-nowrap">
+                              <div className="text-emerald-700 font-semibold">{cargaEV} EV/ha</div>
+                              <div className="text-xs text-stone-500">{cargaCab} cab/ha</div>
+                            </td>
                             <td className="px-6 py-4 text-right whitespace-nowrap">
                               <button
                                 onClick={() => eliminarPotrero(p.id)}
@@ -1049,7 +1089,7 @@ export default function Home() {
                 <h2 className="text-lg font-semibold">Mover lote entre potreros</h2>
                 {loteOrigenActual && (
                   <span className="text-xs font-medium bg-stone-100 text-stone-700 px-3 py-1 rounded-full w-fit">
-                    Stock del lote: {loteOrigenActual.cabezas} cabezas
+                    Stock: {loteOrigenActual.cabezas} cab · {evDeLote(loteOrigenActual).toFixed(1)} EV
                   </span>
                 )}
               </div>
@@ -1090,7 +1130,7 @@ export default function Home() {
                     </option>
                     {potreros.map((p) => (
                       <option key={p.id} value={p.id}>
-                        Destino: {p.nombre} ({cabezasEnPotrero(p.id)} cab)
+                        Destino: {p.nombre} ({evEnPotrero(p.id).toFixed(1)} EV)
                       </option>
                     ))}
                   </select>
@@ -1589,9 +1629,7 @@ export default function Home() {
             </section>
 
             <section className="bg-white rounded-xl border border-stone-200 p-6 shadow-sm">
-              <h2 className="text-lg font-semibold mb-4">
-                Registrar compra, venta o mortandad
-              </h2>
+              <h2 className="text-lg font-semibold mb-4">Registrar compra, venta o mortandad</h2>
               <form
                 onSubmit={registrarOperacion}
                 className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-6 gap-3"
