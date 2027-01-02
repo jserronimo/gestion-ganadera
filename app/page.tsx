@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 
@@ -238,9 +238,6 @@ export default function Home() {
     ternera: 0,
     ternero: 0,
   });
-  const [anioBase, setAnioBase] = useState("");
-  const [anioComp, setAnioComp] = useState("");
-
   async function cargarDatos() {
     setCargando(true);
     setErrorMsg(null);
@@ -356,25 +353,25 @@ export default function Home() {
     } else {
       const listaStock = (resStockAnual.data as StockAnual[]) ?? [];
       setStockAnual(listaStock);
-      if (listaStock.length >= 2) {
-        setAnioBase((prev) => prev || String(listaStock[listaStock.length - 2].anio));
-        setAnioComp((prev) => prev || String(listaStock[listaStock.length - 1].anio));
-      } else if (listaStock.length === 1) {
-        setAnioComp((prev) => prev || String(listaStock[0].anio));
-      }
     }
 
     setCargando(false);
   }
 
+  const cargarDatosInicial = useEffectEvent(cargarDatos);
+
   useEffect(() => {
     const hoy = new Date().toISOString().split("T")[0];
-    setFecha((prev) => prev || hoy);
-    setFechaMov((prev) => prev || hoy);
-    setSanFecha((prev) => prev || hoy);
-    setAgFecha((prev) => prev || hoy);
-    setOpFecha((prev) => prev || hoy);
-    cargarDatos();
+    const timer = window.setTimeout(() => {
+      setFecha((prev) => prev || hoy);
+      setFechaMov((prev) => prev || hoy);
+      setSanFecha((prev) => prev || hoy);
+      setAgFecha((prev) => prev || hoy);
+      setOpFecha((prev) => prev || hoy);
+      cargarDatosInicial();
+    }, 0);
+
+    return () => window.clearTimeout(timer);
   }, []);
 
   function evDeLote(lote: Lote): number {
