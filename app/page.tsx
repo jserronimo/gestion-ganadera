@@ -10,6 +10,7 @@ const CATEGORIAS = [
   "Vaquilla",
   "Vaca",
   "Toro",
+  "Torito",
   "CUT",
   "Ternero Macho",
   "Ternera Hembra",
@@ -22,6 +23,7 @@ const EV_POR_CATEGORIA: Record<string, number> = {
   Vaquilla: 0.65,
   Vaca: 1.0,
   Toro: 1.2,
+  Torito: 0.80,
   CUT: 1.0,
   "Ternero Macho": 0.45,
   "Ternera Hembra": 0.45,
@@ -360,7 +362,7 @@ export default function Home() {
         setAnioComp((prev) => prev || String(listaStock[0].anio));
       }
     }
-    
+
     setCargando(false);
   }
 
