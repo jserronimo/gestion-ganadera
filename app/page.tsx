@@ -46,6 +46,38 @@ const RUBROS_AGENDA = [
   "Otro",
 ] as const;
 
+const COLS_STOCK = [
+  { key: "vaca", label: "Vaca" },
+  { key: "toro", label: "Toro" },
+  { key: "torito", label: "Torito" },
+  { key: "novillo", label: "Novillo" },
+  { key: "novillito", label: "Novillito" },
+  { key: "vaquillona", label: "Vaquillona" },
+  { key: "ternera", label: "Ternera" },
+  { key: "ternero", label: "Ternero" },
+] as const;
+
+type ColStockKey = (typeof COLS_STOCK)[number]["key"];
+
+interface StockAnual {
+  id: number;
+  anio: number;
+  establecimiento: string;
+  vaca: number;
+  toro: number;
+  torito: number;
+  novillo: number;
+  novillito: number;
+  vaquillona: number;
+  ternera: number;
+  ternero: number;
+  observacion?: string;
+}
+
+function totalStockAnual(fila: StockAnual): number {
+  return COLS_STOCK.reduce((acc, c) => acc + Number(fila[c.key] || 0), 0);
+}
+
 interface Potrero {
   id: number;
   nombre: string;
@@ -118,7 +150,7 @@ interface OperacionHacienda {
 
 export default function Home() {
   const [tab, setTab] = useState<
-    "potreros" | "pesajes" | "movimientos" | "sanidad" | "agenda" | "operaciones"
+    "potreros" | "pesajes" | "movimientos" | "sanidad" | "agenda" | "operaciones" | "stock_inicial"
   >("potreros");
 
   const [potreros, setPotreros] = useState<Potrero[]>([]);
@@ -189,6 +221,23 @@ export default function Home() {
   const [opObs, setOpObs] = useState("");
   const [guardandoOp, setGuardandoOp] = useState(false);
 
+  // Stock Inicial Anual (Acta / Aftosa)
+  const [stockAnual, setStockAnual] = useState<StockAnual[]>([]);
+  const [anioStock, setAnioStock] = useState("2027");
+  const [establecimientoStock, setEstablecimientoStock] = useState("Campo principal");
+  const [valoresStock, setValoresStock] = useState<Record<ColStockKey, number>>({
+    vaca: 0,
+    toro: 0,
+    torito: 0,
+    novillo: 0,
+    novillito: 0,
+    vaquillona: 0,
+    ternera: 0,
+    ternero: 0,
+  });
+  const [anioBase, setAnioBase] = useState("");
+  const [anioComp, setAnioComp] = useState("");
+
   async function cargarDatos() {
     setCargando(true);
     setErrorMsg(null);
@@ -201,6 +250,7 @@ export default function Home() {
       resSanidad,
       resTrabajos,
       resOperaciones,
+      resStockAnual,
     ] = await Promise.all([
       supabase.from("potreros").select("id, nombre, hectareas").order("id", { ascending: false }),
       supabase
@@ -236,6 +286,10 @@ export default function Home() {
         )
         .order("fecha", { ascending: false })
         .order("id", { ascending: false }),
+      supabase
+        .from("stock_inicial_anual")
+        .select("*")
+        .order("anio", { ascending: true }),
     ]);
 
     if (resPotreros.error) {
@@ -294,6 +348,19 @@ export default function Home() {
       setOperaciones((resOperaciones.data as OperacionHacienda[]) ?? []);
     }
 
+    if (resStockAnual.error) {
+      setErrorMsg(`Error al leer stock anual: ${resStockAnual.error.message}`);
+    } else {
+      const listaStock = (resStockAnual.data as StockAnual[]) ?? [];
+      setStockAnual(listaStock);
+      if (listaStock.length >= 2) {
+        setAnioBase((prev) => prev || String(listaStock[listaStock.length - 2].anio));
+        setAnioComp((prev) => prev || String(listaStock[listaStock.length - 1].anio));
+      } else if (listaStock.length === 1) {
+        setAnioComp((prev) => prev || String(listaStock[0].anio));
+      }
+    }
+    
     setCargando(false);
   }
 
@@ -587,6 +654,24 @@ export default function Home() {
     await cargarDatos();
   }
 
+    async function guardarStockAnual(e: React.FormEvent) {
+        e.preventDefault();
+        setErrorMsg(null);
+        const { error } = await supabase.from("stock_inicial_anual").upsert(
+          {
+            anio: Number(anioStock),
+            establecimiento: establecimientoStock.trim() || "Campo principal",
+            ...valoresStock,
+          },
+          { onConflict: "anio,establecimiento" }
+        );
+        if (error) {
+          setErrorMsg(`Error al guardar stock anual: ${error.message}`);
+          return;
+        }
+        await cargarDatos();
+      }
+
   function calcularADPV(actual: Pesaje): string {
     const anteriores = pesajes
       .filter(
@@ -675,6 +760,16 @@ export default function Home() {
 
         {/* Pestañas */}
         <nav className="flex flex-wrap gap-2 border-b border-stone-200">
+          <button
+             onClick={() => setTab("stock_inicial")}
+              className={`px-4 py-2 text-sm font-medium rounded-t-lg transition ${
+              tab === "stock_inicial"
+               ? "bg-white border border-b-0 border-stone-200 text-emerald-800"
+                : "text-stone-600 hover:text-stone-900"
+            }`}
+            >
+            Stock Inicial ({stockAnual.length})
+          </button>
           <button
             onClick={() => setTab("potreros")}
             className={`px-4 py-2 text-sm font-medium rounded-t-lg transition ${
@@ -1819,6 +1914,115 @@ export default function Home() {
                           </td>
                         </tr>
                       ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+        )}
+
+        {tab === "stock_inicial" && (
+          <div className="space-y-6">
+            <section className="bg-white rounded-xl border border-stone-200 p-6 shadow-sm">
+              <h2 className="text-lg font-semibold mb-4">
+                Cargar / actualizar stock inicial anual (acta / aftosa)
+              </h2>
+              <form
+                onSubmit={guardarStockAnual}
+                className="grid grid-cols-2 sm:grid-cols-5 gap-3"
+              >
+                <input
+                  type="number"
+                  placeholder="Año (ej. 2027)"
+                  value={anioStock}
+                  onChange={(e) => setAnioStock(e.target.value)}
+                  className="border border-stone-300 rounded-lg px-3 py-2 text-sm"
+                  required
+                />
+                <input
+                  type="text"
+                  placeholder="Establecimiento"
+                  value={establecimientoStock}
+                  onChange={(e) => setEstablecimientoStock(e.target.value)}
+                  className="border border-stone-300 rounded-lg px-3 py-2 text-sm sm:col-span-2"
+                  required
+                />
+                <button
+                  type="submit"
+                  className="bg-emerald-700 hover:bg-emerald-800 text-white font-medium text-sm rounded-lg px-4 py-2 transition sm:col-span-2"
+                >
+                  Guardar año
+                </button>
+
+                {COLS_STOCK.map((col) => (
+                  <label key={col.key} className="flex flex-col gap-1 text-xs font-medium text-stone-600">
+                    {col.label}
+                    <input
+                      type="number"
+                      min="0"
+                      value={valoresStock[col.key]}
+                      onChange={(e) =>
+                        setValoresStock((prev) => ({
+                          ...prev,
+                          [col.key]: Number(e.target.value || 0),
+                        }))
+                      }
+                      className="border border-stone-300 rounded-lg px-3 py-2 text-sm text-stone-900"
+                    />
+                  </label>
+                ))}
+              </form>
+            </section>
+
+            <section className="bg-white rounded-xl border border-stone-200 shadow-sm overflow-hidden">
+              <div className="px-6 py-4 border-b border-stone-200">
+                <h2 className="text-lg font-semibold">Histórico anual (año contra año)</h2>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="bg-stone-100 text-stone-600 uppercase text-xs">
+                    <tr>
+                      <th className="px-4 py-3">Año</th>
+                      <th className="px-4 py-3">Establecimiento</th>
+                      {COLS_STOCK.map((c) => (
+                        <th key={c.key} className="px-4 py-3">
+                          {c.label}
+                        </th>
+                      ))}
+                      <th className="px-4 py-3">Total</th>
+                      <th className="px-4 py-3">Var. vs ant.</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-stone-200">
+                    {stockAnual.length === 0 ? (
+                      <tr>
+                        <td colSpan={12} className="px-6 py-6 text-center text-stone-500">
+                          Sin registros cargados (revisá la carga de `stockAnual` en `cargarDatos()`).
+                        </td>
+                      </tr>
+                    ) : (
+                      stockAnual.map((fila, idx) => {
+                        const total = totalStockAnual(fila);
+                        const prev = idx > 0 ? stockAnual[idx - 1] : null;
+                        const totalPrev = prev ? totalStockAnual(prev) : null;
+                        const diff = totalPrev !== null ? total - totalPrev : null;
+                        return (
+                          <tr key={fila.id} className="hover:bg-stone-50">
+                            <td className="px-4 py-3 font-semibold">{fila.anio}</td>
+                            <td className="px-4 py-3">{fila.establecimiento}</td>
+                            {COLS_STOCK.map((c) => (
+                              <td key={c.key} className="px-4 py-3">
+                                {fila[c.key]}
+                              </td>
+                            ))}
+                            <td className="px-4 py-3 font-bold text-emerald-800">{total}</td>
+                            <td className="px-4 py-3 whitespace-nowrap font-medium">
+                              {diff === null ? "—" : `${diff >= 0 ? "+" : ""}${diff}`}
+                            </td>
+                          </tr>
+                        );
+                      })
                     )}
                   </tbody>
                 </table>
