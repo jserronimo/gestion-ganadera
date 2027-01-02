@@ -177,3 +177,30 @@ export interface ComparacionStockAnual {
   total_anterior: number | null;
   diferencia_cabezas: number | null;
 }
+
+export type CategoriaTacto = "CON CRIA" | "SECA" | "VAQUILLA";
+
+export interface TactoRegistroInput {
+  anio: number;
+  potrero_id: number | null;
+  potrero_nombre: string;
+  categoria: CategoriaTacto;
+  pren_cabeza: number;
+  pren_cuerpo: number;
+  vacias: number;
+  descarte: number;
+  cut: number;
+}
+
+export interface TactoRegistro extends TactoRegistroInput {
+  id: string;
+  created_at: string;
+}
+
+export interface TactoResumenFila extends TactoRegistro {
+  pren_total: number;
+  total_vientres: number;
+  pct_pren_cabeza: number;
+  pct_pren_cuerpo: number;
+  pct_pren_total: number;
+}

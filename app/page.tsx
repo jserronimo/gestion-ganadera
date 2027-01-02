@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 
 const CATEGORIAS = [
@@ -832,6 +833,12 @@ export default function Home() {
           >
             Compras / Ventas ({operaciones.length})
           </button>
+          <Link
+            href="/tacto"
+            className="rounded-t-lg px-4 py-2 text-sm font-medium text-stone-600 transition hover:bg-white hover:text-emerald-800"
+          >
+            Tacto
+          </Link>
         </nav>
 
         {errorMsg && (
